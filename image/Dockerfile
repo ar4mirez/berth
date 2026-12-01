@@ -3,7 +3,7 @@
 # A bump changes a version and its checksums together (#69; the checksums come
 # from the project's own published checksum file). Debian's packages come from the digest-pinned
 # base's signed apt repos.
-FROM node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 # pin: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_PINNED=2.1.323
@@ -13,9 +13,9 @@ ARG TTYD_VERSION=1.7.7
 ARG TTYD_SHA256_AMD64=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 ARG TTYD_SHA256_ARM64=b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
 # pin: datasource=github-releases depName=jdx/mise
-ARG MISE_VERSION=v2026.11.12
-ARG MISE_SHA256_AMD64=9c12c24f5eac6b6357e5265e2629166cc3005459037f5d747680a99e375ff2ab
-ARG MISE_SHA256_ARM64=52f4a75495bde5571d5d0a45b4d9b5227c2c099b92f9be85328569e67b12c553
+ARG MISE_VERSION=v2026.11.16
+ARG MISE_SHA256_AMD64=06f901c1f85ba68e2d91f395e0484007caa03cc9306995a5bf6e207efea8242c
+ARG MISE_SHA256_ARM64=cb484b78fe80fcb6af23eb622659e883ceed2767d30181e677ae43a3247d5586
 # pin: datasource=github-releases depName=cli/cli
 ARG GH_VERSION=v2.106.0
 ARG GH_SHA256_AMD64=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
