@@ -71,7 +71,7 @@ quote() { if [ "$1" = null ]; then echo null; else jq -n --arg v "$1" '$v'; fi; 
 
 # supervise <name>: run the process, as its spec says, until it is stopped or it ends for good.
 supervise() {
-  local name="$1" d="$DIR/$1" restarts=0 backoff=1 child=0 logger=0 stopping=0 code started left
+  local name="$1" d="$DIR/$1" restarts=0 backoff=1 child=0 logger=0 stopping=0 woken=0 code started left
   local -a argv env
   mapfile -d '' argv < <(jq -j '.argv[] | . + "\u0000"' "$d/spec.json")
   mapfile -d '' env < <(jq -j '.env // {} | to_entries[] | "\(.key)=\(.value)\u0000"' "$d/spec.json")
@@ -91,7 +91,7 @@ supervise() {
     kill -KILL -- "-$child" 2>/dev/null
   }
   stop() {
-    stopping=1
+    stopping=1 woken=1
     end_group
   }
   trap stop TERM INT
@@ -106,9 +106,12 @@ supervise() {
       exec setsid env "${env[@]}" "${argv[@]}" ) </dev/null >"$d/.out" 2>&1 &
     child=$!
     write_state "$name" running "$child" "$(quote "$started")" null "$restarts"
-    wait "$child"; code=$?
-    # wait returns early for a signal to the supervisor: wait for the child itself.
-    while kill -0 "$child" 2>/dev/null; do wait "$child"; code=$?; done
+    # wait returns early, with 128 + the signal, when a stop's signal comes, and runs the stop
+    # first: wait again for the child's own status. bash keeps the status of a child it has
+    # reaped meanwhile, so the code is the child's (137 when SIGKILL ended it), never the 143 of
+    # the interrupted wait.
+    woken=1
+    while [ "$woken" = 1 ]; do woken=0; wait "$child"; code=$?; done
     end_group
     # The logger ends once the process's group has closed the pipe; one that something that left
     # the group holds open is left to it.
