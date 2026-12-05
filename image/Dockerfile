@@ -3,7 +3,7 @@
 # A bump changes a version and its checksums together (#69; the checksums come
 # from the project's own published checksum file). Debian's packages come from the digest-pinned
 # base's signed apt repos.
-FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
+FROM node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
 
 # pin: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_PINNED=2.1.326
