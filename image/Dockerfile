@@ -6,8 +6,8 @@
 FROM node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 # pin: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_PINNED=2.1.326
-ARG CLAUDE_CODE_INTEGRITY=sha512-F7OqxXKogQYUs+RN1903IWlXGuxn8iwAykx+umRbDKvoBeK0Xm6cdgQx9auu5dtsB+DczN58/EFrlaU8pLfgJg==
+ARG CLAUDE_CODE_PINNED=2.1.332
+ARG CLAUDE_CODE_INTEGRITY=sha512-tvSh6bLvEbd97APD31AnojOrRC3AmcRj5R8sF8QIQitu3x2ucOb1kKmTkGDw41kjva+CGJfpkt+wYouk6yv56Q==
 # pin: datasource=github-releases depName=tsl0922/ttyd
 ARG TTYD_VERSION=1.7.7
 ARG TTYD_SHA256_AMD64=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
