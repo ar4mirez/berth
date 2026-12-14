@@ -184,8 +184,8 @@ jobs:
           cd test/integration
           export BERTH_BIN="$RUNNER_TEMP/berth" BERTH_ENGINE=podman
           if [ "${{ matrix.mode }}" = rootless ]; then
-            "$RUNNER_TEMP/itest" -test.run 'TestEngineLifecycle' -test.v -test.count=1
+            "$RUNNER_TEMP/itest" -test.run 'TestEngineLifecycle|TestInspect' -test.v -test.count=1
           else
             sudo --preserve-env=BERTH_BIN,BERTH_ENGINE,PODMAN_COMPOSE_PROVIDER,PODMAN_COMPOSE_WARNING_LOGS,PATH \
-              "$RUNNER_TEMP/itest" -test.run 'TestEngineLifecycle' -test.v -test.count=1
+              "$RUNNER_TEMP/itest" -test.run 'TestEngineLifecycle|TestInspect' -test.v -test.count=1
           fi

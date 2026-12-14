@@ -3,6 +3,8 @@ package ops
 import (
 	"context"
 	"fmt"
+	"io"
+	"io/fs"
 	"path"
 	"regexp"
 	"strings"
@@ -28,11 +30,17 @@ type System interface {
 	// Succeeds runs a command for its exit status. quiet drops its stdout too.
 	Succeeds(ctx context.Context, quiet bool, args ...string) bool
 
+	// Stream runs a command with its stdout going to w as it comes and its stderr dropped: for output
+	// that may hold secrets, or be large.
+	Stream(ctx context.Context, w io.Writer, args ...string) error
+
 	// Silent runs a command with its stdout and stderr dropped.
 	Silent(ctx context.Context, args ...string) bool
 
 	// ReadFile, IsFile (`[ -f ]`) and IsDir (`[ -d ]`) are the host's files.
 	ReadFile(p string) ([]byte, error)
+	// Stat is a file's or directory's type and when it was last written.
+	Stat(p string) (fs.FileInfo, error)
 	IsFile(p string) bool
 	IsDir(p string) bool
 	// Exists is `[ -e ]`. DirNames is every entry of a directory, hidden ones too, unsorted.

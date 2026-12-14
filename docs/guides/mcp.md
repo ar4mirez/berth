@@ -72,6 +72,7 @@ uses to refuse writes under `--read-only`.
 | `firewall_show`, `firewall_presets`, `firewall_test` | the allowlist and live status; the presets; whether the org can reach a host now | |
 | `repos_list` | registered repos, their state, and what isn't registered | |
 | `env_list` | the names of an org's variables | |
+| `org_inspect` | the kind of value in each variable of a running org's container, and its mounts; never a value | |
 | `packages_list`, `package_presets` | the system packages an org's image adds; the @presets and what each stands for | |
 | `mounts_list` | an org's socket mounts, and whether its container has them | |
 | `tools_list` | an org's pinned tools, and whether its container installed them | |

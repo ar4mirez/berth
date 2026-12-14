@@ -1,6 +1,8 @@
 package parity
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -65,11 +67,44 @@ func callTool(t *testing.T, cs *mcp.ClientSession, name string, args map[string]
 	return structured, text, res.IsError
 }
 
-// mcpRules is acme running, with what the read tools ask of it.
 // procWorker is berth-proc's state for a running process named worker.
 const procWorker = `{"name":"worker","state":"running","pid":41,"started_at":"2026-01-02T03:04:05Z","exit_code":null,"restarts":0,"argv":["worker","--once"],"env_names":["API_KEY"]}`
 
-var mcpRules = append([]Rule{
+// inspectRules are what org_inspect asks the engine of acme: the container, its image, and a copy
+// of /run/berth with one supervised process.
+var inspectRules = []Rule{
+	{Bin: "docker", Match: `^inspect -f \{\{json \.\}\} claude-acme$`, Stdout: `{"State":{"Running":true,"StartedAt":"2026-01-02T03:04:05Z"},"Image":"sha256:t-image",` +
+		`"Config":{"Env":["ORG=acme","PATH=/usr/bin","CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-PARITY-TOKEN"]},` +
+		`"Mounts":[{"Type":"bind","Source":"/srv/t/workspace","Destination":"/workspace","RW":true}],"HostConfig":{}}`},
+	{Bin: "docker", Match: `^image inspect -f \{\{json \.Config\.Env\}\} sha256:t-image$`, Stdout: `["PATH=/usr/bin"]`},
+	{Bin: "docker", Match: `^cp claude-acme:/run/berth -$`, Stdout: procTar()},
+}
+
+// procTar is `docker cp`'s tar of /run/berth, with the spec of the process procWorker names.
+func procTar() string {
+	var b bytes.Buffer
+	w := tar.NewWriter(&b)
+	spec := `{"argv":["worker","--once"],"env":{"API_KEY":"sk-or-PARITY-SECRET-VALUE"}}`
+	for _, h := range []struct{ name, body string }{{"berth/", ""}, {"berth/procs/", ""}, {"berth/procs/worker/", ""}, {"berth/procs/worker/spec.json", spec}} {
+		typ := byte(tar.TypeDir)
+		if h.body != "" {
+			typ = tar.TypeReg
+		}
+		if err := w.WriteHeader(&tar.Header{Name: h.name, Typeflag: typ, Mode: 0o700, Size: int64(len(h.body))}); err != nil {
+			panic(err)
+		}
+		if _, err := w.Write([]byte(h.body)); err != nil {
+			panic(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	return b.String()
+}
+
+// mcpRules is acme running, with what the read tools ask of it.
+var mcpRules = append(append([]Rule{
 	// Supervised processes (#216): berth-proc in the container, as its user, and the container a
 	// placement token names.
 	{Bin: "docker", Match: `^inspect -f \{\{\.Id\}\} claude-acme$`, Stdout: "f00dcafe0123\n"},
@@ -85,7 +120,7 @@ var mcpRules = append([]Rule{
 	{Bin: "systemctl", Match: `show-environment`, Exit: 1},
 	{Bin: "crontab", Match: `^-l$`, Exit: 1},
 	{Bin: "docker", Match: `^version`, Stdout: "29.0.0\n"},
-}, acmeRunning...)
+}, inspectRules...), acmeRunning...)
 
 // TestBerthMCPConformance: an MCP client sees every tool with a description, an object input
 // schema and annotations that say what the catalog says of its operation; and every reading tool
@@ -175,6 +210,7 @@ func TestBerthMCPConformance(t *testing.T) {
 		"env_list":         {map[string]any{"org": "acme"}, []string{`"schema":"berth.env/v1"`, `"vars":[]`}},
 		"packages_list":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.packages/v1"`, `"packages":[]`}},
 		"mounts_list":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.mounts/v1"`, `"mounts":[]`}},
+		"org_inspect":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.inspect/v1"`, `"inspected":true`, `"kind":"anthropic-key"`, `"process":"worker"`, `"target":"/workspace"`}},
 		"processes_list":   {map[string]any{"org": "acme"}, []string{`"schema":"berth.processes/v1"`, `"name":"worker"`, `"env_names":["API_KEY"]`}},
 		"tools_list":       {map[string]any{"org": "acme"}, []string{`"schema":"berth.tools/v1"`, `"tools":[]`}},
 		"placement_keys":   {nil, []string{`"schema":"berth.placement-keys/v1"`, `"alg":"Ed25519"`}},

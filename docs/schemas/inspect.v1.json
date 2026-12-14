@@ -1,0 +1,115 @@
+{
+  "$id": "https://ar4mirez.github.io/berth/schemas/inspect.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET /v1/orgs/{org}/inspect (the API, not a command)",
+  "properties": {
+    "environment": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "process": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "process",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "inspected": {
+      "type": "boolean"
+    },
+    "mounts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "target",
+          "read_only",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "org": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "berth.inspect/v1"
+    },
+    "sources": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "state": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "org",
+    "state",
+    "inspected",
+    "reason",
+    "sources",
+    "environment",
+    "mounts"
+  ],
+  "title": "berth.inspect/v1",
+  "type": "object"
+}

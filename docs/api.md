@@ -151,6 +151,7 @@ others take a JSON body.
 | `POST /v1/orgs/{org}/repos` | Register a repository for an org and clone it into /workspace | write | `berth repo add` |
 | `DELETE /v1/orgs/{org}/repos/{dir}` | Unregister a repo from an org | write | `berth repo rm` |
 | `GET /v1/orgs/{org}/env` | The names of an org's custom environment variables | read | `berth env ls` |
+| `GET /v1/orgs/{org}/inspect` | [What a running org's container holds](#what-a-container-holds): every variable by name with the kind of its value, and every mount | read | |
 | `GET /v1/orgs/{org}/packages` | The system packages an org's image adds, and that image | read | `berth pkg ls` |
 | `GET /v1/orgs/{org}/mounts` | An org's [socket mounts](#socket-mounts), and whether its container has them yet | read | `berth mount ls` |
 | `PUT /v1/orgs/{org}/mounts/{name}` | Mount a Unix socket of the org's host in its container, from its next up or restart: `source`, `target`, `mode` | write | `berth mount add` |
@@ -227,6 +228,43 @@ curl --unix-socket "$s" "http://berth/v1/orgs/acme/logs?lines=50"
 curl --unix-socket "$s" -X POST -d '{"entries":["pypi.org","@python"]}' http://berth/v1/orgs/acme/firewall/allow
 curl --unix-socket "$s" -X POST -d '{"confirm":"acme"}' http://berth/v1/orgs/acme/restart
 ```
+
+## What a container holds
+
+A program that has to show no token or credential sits in an org's container asks for the kinds of value there
+and what is mounted ([`berth.inspect/v1`](json.md#berthinspectv1-get-v1orgsorginspect)):
+
+```bash
+curl --unix-socket "$s" http://berth/v1/orgs/acme/inspect
+```
+
+- **Values never leave berth.** Each one is classified where berth reads it and dropped: the answer has names,
+  kinds and mount targets, and no error or reason quotes what was read. It doesn't have the mounts' paths on the
+  host either.
+- **It only reads.** It asks the engine to inspect the container and its image, reads the org's files on its host,
+  and has the engine copy the supervised processes' specs out of the container (`docker cp`). It starts, stops and
+  changes nothing, and runs nothing in the container.
+- **The environment** is the container's configured one (the image's, `compose.yml`'s and `org.env`'s), the
+  variables kept as [files](secrets.md), which the container exports at its start, and each supervised process's
+  own. A variable's file or their directory written since the container started makes the `org` source `unknown`:
+  what runs there may still have the old value. A restart settles it.
+- **A stopped org is not inspected** (`inspected: false`), which is not the same as clean.
+- **Mounts** are every one the engine reports, tmpfs included. A `socket` is a socket, the directory of a
+  [socket mount](#socket-mounts), or a bind-mounted directory that holds a socket directly. `daemon-socket` is a
+  container engine's socket (`docker.sock`, `podman.sock`, `containerd.sock`…) or a directory that holds one;
+  `credentials` marks a mount target where keys, tokens or logins are conventionally kept (`/config`,
+  `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets`, `/etc/ssh`, an `.ssh` or `.aws` directory…). It
+  says where a mount is, not what it holds: it is not proof that a credential is there. Every berth org has five:
+  `/config`, `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets/ssh` and `/etc/ssh/keys`. How to treat
+  them is the caller's policy. `host-root` is the host's whole filesystem. `unknown` is a bind-mounted directory
+  whose entries berth couldn't all look at (one it can't read, or one of more than 1000 entries): it may hold a
+  socket, so it is not clean.
+- **What it doesn't look at.** Of a bind-mounted directory it reads only the names and types of its own entries,
+  nothing deeper. It reads no other file in the container or in its mounts, so a token written into a
+  repository, a login file or a shell profile isn't in the answer; nor is what a shell or a program set in its own
+  environment after it started. [`GET /v1/accounts`](json.md) says which logins an org has.
+- **It needs an engine whose inspect berth reads:** Docker or Podman. An org on Apple's `container` is not
+  inspected.
 
 ## Socket mounts
 

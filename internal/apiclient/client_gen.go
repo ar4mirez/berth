@@ -124,6 +124,11 @@ func (c *Client) PackagesList(ctx context.Context, org string) (out ops.Packages
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/packages", nil, nil, &out)
 }
 
+// OrgInspect is GET /v1/orgs/{org}/inspect: What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags.
+func (c *Client) OrgInspect(ctx context.Context, org string) (out ops.Inspect, err error) {
+	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/inspect", nil, nil, &out)
+}
+
 // MountsList is GET /v1/orgs/{org}/mounts: An org's socket mounts: each Unix socket from its host, where it is in the container, and whether the running container has it yet.
 func (c *Client) MountsList(ctx context.Context, org string) (out ops.Mounts, err error) {
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/mounts", nil, nil, &out)

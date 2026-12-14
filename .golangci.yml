@@ -53,6 +53,10 @@ linters:
       # never org state.
       - path: ^tools/
         linters: [forbidigo]
+      # A pinned fingerprint replaces chain verification: VerifyConnection checks the certificate itself.
+      - path: ^internal/apiclient/client\.go$
+        text: G402
+        linters: [gosec]
 
 formatters:
   enable:

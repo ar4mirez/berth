@@ -16,8 +16,11 @@ RUN dnf install -y -q openssh-server iproute util-linux git iptables-nft procps-
 RUN usermod -p '*' root && usermod -p '*' podman
 
 # The image is set up to run containers in its own namespaces (host network, UTS and so on), which
-# is no host for an org: back to Podman's defaults, with cgroupfs (there is no systemd here).
-RUN printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > /etc/containers/containers.conf
+# is no host for an org: back to Podman's defaults, with cgroupfs (there is no systemd here). The
+# image ships that setup as a containers.conf.d drop-in, which overrides containers.conf, so it goes
+# too; left in, the host UTS namespace makes Podman refuse the org's hostname.
+RUN rm -f /etc/containers/containers.conf.d/*.conf \
+    && printf '[engine]\ncgroup_manager = "cgroupfs"\nevents_logger = "file"\n' > /etc/containers/containers.conf
 
 COPY sshd_config /etc/ssh/sshd_config
 COPY entrypoint.sh /usr/local/bin/berth-test-entrypoint

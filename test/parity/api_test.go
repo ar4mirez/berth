@@ -149,6 +149,8 @@ func TestBerthAPI(t *testing.T) {
 	c, sock, snap := apiSession(t, files, append([]Rule{
 		{Bin: "docker", Match: `^exec claude-acme test -e /workspace/widget$`, Exit: 1},
 		{Bin: "docker", Match: `^exec claude-acme test -e /workspace/gadget$`, Exit: 1},
+		// Before the rule below, which answers every other `image inspect`: org_inspect reads one.
+		inspectRules[1],
 		{Bin: "docker", Match: `^image inspect`, Exit: 0},
 		// A backup to restore: what its archive holds, and no Tailscale to bind the restored org to.
 		extractRule(extracted("t-restored", restoredEnv)),
@@ -176,6 +178,7 @@ func TestBerthAPI(t *testing.T) {
 	// Every endpoint, through the generated client. A route this table lacks fails the test.
 	calls := map[string]func() (any, error){
 		"mounts_list": func() (any, error) { return c.MountsList(ctx, "acme") },
+		"org_inspect": func() (any, error) { return c.OrgInspect(ctx, "acme") },
 		"mount_set": func() (any, error) {
 			return c.MountSet(ctx, "acme", "agent", msock, "/run/berth-mounts/agent/agent.sock", "")
 		},
@@ -272,6 +275,7 @@ func TestBerthAPI(t *testing.T) {
 		"firewall_presets": {`"name":"@python"`}, "firewall_test": {`"allowed":true`}, "repos_list": {`"dir":"app"`},
 		"env_list": {`"schema":"berth.env/v1"`}, "packages_list": {`"schema":"berth.packages/v1"`},
 		"mounts_list":    {`"schema":"berth.mounts/v1"`, `"mounts":[]`},
+		"org_inspect":    {`"schema":"berth.inspect/v1"`, `"inspected":true`, `"name":"API_KEY"`, `"source":"processes"`, `"kind":"other"`},
 		"mount_set":      {`"schema":"berth.mount/v1"`, `"name":"agent"`, `"target":"/run/berth-mounts/agent/agent.sock"`, `"mode":"rw"`, `"applied":false`},
 		"mount_remove":   {`"schema":"berth.mounts/v1"`, `"mounts":[]`},
 		"processes_list": {`"schema":"berth.processes/v1"`, `"name":"worker"`},
