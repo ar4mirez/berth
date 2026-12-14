@@ -249,14 +249,18 @@ curl --unix-socket "$s" http://berth/v1/orgs/acme/inspect
   own. A variable's file or their directory written since the container started makes the `org` source `unknown`:
   what runs there may still have the old value. A restart settles it.
 - **A stopped org is not inspected** (`inspected: false`), which is not the same as clean.
-- **Mounts** are every one the engine reports, tmpfs included. A `socket` is a socket, or the directory of a
-  [socket mount](#socket-mounts). `daemon-socket` is a container engine's socket or a directory that holds one;
+- **Mounts** are every one the engine reports, tmpfs included. A `socket` is a socket, the directory of a
+  [socket mount](#socket-mounts), or a bind-mounted directory that holds a socket directly. `daemon-socket` is a
+  container engine's socket (`docker.sock`, `podman.sock`, `containerd.sock`…) or a directory that holds one;
   `credentials` marks a mount target where keys, tokens or logins are conventionally kept (`/config`,
   `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets`, `/etc/ssh`, an `.ssh` or `.aws` directory…). It
   says where a mount is, not what it holds: it is not proof that a credential is there. Every berth org has five:
   `/config`, `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets/ssh` and `/etc/ssh/keys`. How to treat
-  them is the caller's policy. `host-root` is the host's whole filesystem.
-- **What it doesn't look at.** It reads no other file in the container or in its mounts, so a token written into a
+  them is the caller's policy. `host-root` is the host's whole filesystem. `unknown` is a bind-mounted directory
+  whose entries berth couldn't all look at (one it can't read, or one of more than 1000 entries): it may hold a
+  socket, so it is not clean.
+- **What it doesn't look at.** Of a bind-mounted directory it reads only the names and types of its own entries,
+  nothing deeper. It reads no other file in the container or in its mounts, so a token written into a
   repository, a login file or a shell profile isn't in the answer; nor is what a shell or a program set in its own
   environment after it started. [`GET /v1/accounts`](json.md) says which logins an org has.
 - **It needs an engine whose inspect berth reads:** Docker or Podman. An org on Apple's `container` is not

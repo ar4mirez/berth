@@ -538,7 +538,7 @@ What a running org's container holds in its environment, by name and kind of val
 | `environment[].process` | the supervised process that has it, for `processes`; else `""` |
 | `environment[].kind` | what the value looks like (below) |
 | `mounts[].kind` | `bind`, `volume`, `socket`, `tmpfs`, or another the engine names |
-| `mounts[].flags` | `daemon-socket`, `credentials`, `host-root` ([what each is](api.md#what-a-container-holds)) |
+| `mounts[].flags` | `daemon-socket`, `credentials`, `host-root`, `unknown` ([what each is](api.md#what-a-container-holds)) |
 
 A variable appears once for each source that has it, so a name can be listed twice with different kinds: one kept
 as a file and in the container's configuration too, say. A consumer should judge every entry, and take no

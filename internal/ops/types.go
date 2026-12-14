@@ -94,7 +94,7 @@ type InspectMount struct {
 	Kind     string `json:"kind"`
 	Target   string `json:"target"`
 	ReadOnly bool   `json:"read_only"`
-	// Flags are daemon-socket, credentials and host-root.
+	// Flags are daemon-socket, credentials, host-root and unknown.
 	Flags []string `json:"flags"`
 }
 

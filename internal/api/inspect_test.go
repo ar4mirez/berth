@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -303,6 +305,78 @@ func TestInspect(t *testing.T) {
 		if !slices.Contains([]string{"ps", "inspect", "image", "cp"}, argv[1]) || (argv[1] == "cp" && argv[len(argv)-1] != "-") {
 			t.Errorf("an inspect ran %v", argv)
 		}
+	}
+}
+
+// TestInspectDirectorySockets: a bind-mounted directory that holds a socket, wherever it is mounted,
+// is a socket, and a daemon-socket if that socket is a container engine's (docs/api.md, what a
+// container holds). One whose entries berth couldn't all look at is unknown, never clean.
+func TestInspectDirectorySockets(t *testing.T) {
+	r := newInspectRig(t)
+	// Short: a socket's path has a limit.
+	base, err := os.MkdirTemp("", "bi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(base, "locked"), 0o700); _ = os.RemoveAll(base) })
+	dir := func(name string) string {
+		t.Helper()
+		d := filepath.Join(base, name)
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	listen := func(p string) {
+		t.Helper()
+		l, err := net.Listen("unix", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = l.Close() })
+	}
+	engineDir, agentDir, plainDir, manyDir := dir("engine"), dir("agent"), dir("plain"), dir("many")
+	listen(filepath.Join(engineDir, "docker.sock"))
+	listen(filepath.Join(agentDir, "agent.sock"))
+	for _, d := range []string{engineDir, agentDir, plainDir} {
+		// Not a socket, whatever its name.
+		if err := os.WriteFile(filepath.Join(d, "x.sock"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 1001 {
+		if err := os.WriteFile(filepath.Join(manyDir, fmt.Sprint(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bind := func(src, dst string) map[string]any {
+		return map[string]any{"Type": "bind", "Source": src, "Destination": dst, "RW": true}
+	}
+	mounts := []any{bind(engineDir, "/var/run/engine"), bind(agentDir, "/opt/agent"), bind(plainDir, "/opt/plain"), bind(manyDir, "/opt/many")}
+	want := []string{"/opt/agent socket", "/opt/many bind unknown", "/opt/plain bind", "/var/run/engine socket daemon-socket"}
+	if os.Geteuid() != 0 { // root reads it anyway
+		locked := dir("locked")
+		listen(filepath.Join(locked, "docker.sock"))
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		mounts = append(mounts, bind(locked, "/opt/locked"))
+		want = append(want, "/opt/locked bind unknown")
+		slices.Sort(want)
+	}
+	r.setInspect(map[string]any{
+		"State":  map[string]any{"Running": true, "StartedAt": r.started.UTC().Format(time.RFC3339Nano)},
+		"Image":  "sha256:fixture",
+		"Config": map[string]any{"Env": []string{"ORG=t-acme"}},
+		"Mounts": mounts,
+	})
+	out, _ := r.get()
+	var got []string
+	for _, m := range out.Mounts {
+		got = append(got, strings.TrimSpace(m.Target+" "+m.Kind+" "+strings.Join(m.Flags, ",")))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("mounts:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

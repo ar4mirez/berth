@@ -52,6 +52,9 @@ const (
 	FlagCredentials = "credentials"
 	// FlagHostRoot is the host's whole filesystem.
 	FlagHostRoot = "host-root"
+	// FlagUnknown is a bind-mounted directory whose entries berth couldn't all look at, for sockets:
+	// it may hold one.
+	FlagUnknown = "unknown"
 )
 
 // composeVars are what compose.yml's environment: adds to every org (host.NewOrgSpec).
@@ -74,8 +77,12 @@ var (
 	credentialNames = []string{".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".claude", "secrets"}
 )
 
-// maxSpec is the largest supervised process spec that is read.
-const maxSpec = 1 << 20
+// maxSpec is the largest supervised process spec that is read, and maxDirEntries the most entries of
+// a bind-mounted directory that are looked at for sockets.
+const (
+	maxSpec       = 1 << 20
+	maxDirEntries = 1000
+)
 
 // engineInspect is what berth reads of `docker inspect` (Podman's is the same).
 type engineInspect struct {
@@ -359,6 +366,7 @@ func inspectMounts(s System, org string, c engineInspect) []InspectMount {
 	for _, m := range c.Mounts {
 		kind := cmp.Or(m.Type, "bind")
 		var names []string // the files the mount is, or holds, that may be a socket
+		complete := true   // whether berth looked at every entry of a directory it is
 		if kind == "bind" {
 			names = []string{path.Base(m.Source), path.Base(m.Destination)}
 			fi, err := s.Stat(m.Source)
@@ -366,16 +374,23 @@ func inspectMounts(s System, org string, c engineInspect) []InspectMount {
 			if under(m.Destination, MountsRoot) {
 				socket = true
 				names = append(names, sockets[m.Destination])
-				if held, err := s.DirNames(m.Source); err == nil {
-					names = append(names, held...)
-				}
+			}
+			if err == nil && fi.IsDir() {
+				var held []string
+				held, complete = heldSockets(s, m.Source)
+				socket = socket || len(held) > 0
+				names = append(names, held...)
 			}
 			if socket {
 				kind = MountSocket
 			}
 		}
 		seen[m.Destination] = true
-		out = append(out, InspectMount{Kind: kind, Target: m.Destination, ReadOnly: !m.RW, Flags: mountFlags(m.Type, m.Source, m.Destination, names)})
+		flags := mountFlags(m.Type, m.Source, m.Destination, names)
+		if !complete {
+			flags = append(flags, FlagUnknown)
+		}
+		out = append(out, InspectMount{Kind: kind, Target: m.Destination, ReadOnly: !m.RW, Flags: flags})
 	}
 	for target, opts := range c.HostConfig.Tmpfs {
 		if !seen[target] {
@@ -385,6 +400,32 @@ func inspectMounts(s System, org string, c engineInspect) []InspectMount {
 	}
 	slices.SortFunc(out, func(a, b InspectMount) int { return cmp.Compare(a.Target, b.Target) })
 	return out
+}
+
+// heldSockets are the names of the sockets directly in dir, a bind mount's source on the host. Only
+// its entries' names and types are read: nothing deeper, and no file's contents. complete is false if
+// berth couldn't look at every entry, or there are more than maxDirEntries.
+func heldSockets(s System, dir string) (held []string, complete bool) {
+	names, err := s.DirNames(dir)
+	if err != nil {
+		return nil, false
+	}
+	complete = len(names) <= maxDirEntries
+	if !complete {
+		names = names[:maxDirEntries]
+	}
+	for _, n := range names {
+		fi, err := s.Stat(path.Join(dir, n))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			// gone since, or a link to nothing
+		case err != nil:
+			complete = false
+		case fi.Mode()&fs.ModeSocket != 0:
+			held = append(held, n)
+		}
+	}
+	return held, complete
 }
 
 func isSocketName(p string) bool {
