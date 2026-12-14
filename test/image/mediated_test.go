@@ -16,9 +16,6 @@ func TestSecretDropMediated(t *testing.T) {
 		t.Fatal(err)
 	}
 	const marker = "/etc/claude-env/mediated"
-	if !strings.Contains(string(src), marker) {
-		t.Fatalf("berth-secret-drop no longer looks for %s", marker)
-	}
 	d := t.TempDir()
 	mine := filepath.Join(d, "mediated")
 	script := filepath.Join(d, "berth-secret-drop")

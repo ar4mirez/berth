@@ -97,11 +97,22 @@ func TestMediatedCredentials(t *testing.T) {
 	if r.Exit != 0 || !strings.Contains(treeLine(r, "state/orgs/acme/config/secrets/env/MODEL_URL"), "http://localhost:8080") {
 		t.Errorf("env set: exit %d, stderr %q, org.env %s", r.Exit, r.Stderr, treeLine(r, orgEnv))
 	}
-	// A clone that fails for want of a git credential keeps the registration.
-	r = run(t, raw, Scenario{Args: []string{"repo", "add", "acme", "acme/widgets"}, Files: mediated, Rules: running("acme",
+	// repo add registers without cloning, as --no-clone does: no clone is tried, so a mistyped name
+	// isn't blamed on the missing credential.
+	r = run(t, raw, Scenario{Args: []string{"repo", "add", "acme", "acme/widgts"}, Files: mediated, Rules: running("acme",
 		Rule{Bin: "docker", Match: ` git clone `, Exit: 128}, Rule{Bin: "docker", Match: `test -e /workspace/`, Exit: 1})})
-	if r.Exit != 0 || !strings.Contains(r.Stdout, "Not cloned") || !strings.Contains(treeLine(r, "state/orgs/acme/config/repos.txt"), "acme/widgets") {
+	if r.Exit != 0 || !strings.Contains(r.Stdout, "Registered github.com/acme/widgts as /workspace/widgts") ||
+		!strings.Contains(r.Stdout, "without cloning") || strings.Contains(r.Stdout, "git credential") {
 		t.Errorf("repo add: exit %d, stdout %q, stderr %q", r.Exit, r.Stdout, r.Stderr)
+	}
+	if n := callsMatching(r, regexp.MustCompile(`git clone|test -e /workspace/`)); n != 0 {
+		t.Errorf("repo add tried a clone in a mediated org:\n%s", strings.Join(r.Calls, "\n"))
+	}
+	// A stored org's clone that fails still rolls the registration back.
+	r = run(t, raw, Scenario{Args: []string{"repo", "add", "acme", "acme/widgts"}, Files: stored, Rules: running("acme",
+		Rule{Bin: "docker", Match: ` git clone `, Exit: 128}, Rule{Bin: "docker", Match: `test -e /workspace/`, Exit: 1})})
+	if r.Exit == 0 || !strings.Contains(r.Stderr, "registration rolled back") || strings.Contains(treeLine(r, "state/orgs/acme/config/repos.txt"), "widgts") {
+		t.Errorf("stored repo add: exit %d, stdout %q, stderr %q", r.Exit, r.Stdout, r.Stderr)
 	}
 
 	r = run(t, raw, Scenario{Args: []string{"--read-only", "credentials", "acme", "stored"}, Files: mediated})

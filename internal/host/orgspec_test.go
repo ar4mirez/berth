@@ -1,12 +1,14 @@
 package host
 
 import (
+	"fmt"
 	"io/fs"
 	"reflect"
-	"strings"
+	"sort"
 	"testing"
 
 	"github.com/ar4mirez/berth"
+	"go.yaml.in/yaml/v3"
 )
 
 // TestNewOrgSpec: compose.yml for one org, with variables looked up as compose does (the process's
@@ -120,42 +122,50 @@ func TestOrgSpecMediated(t *testing.T) {
 	}
 }
 
-// TestMediatedComposeDiffersOnlyInCredentials: compose.mediated.yml is compose.yml without the
-// credential stores. A change to compose.yml that it doesn't follow fails here.
+// TestMediatedComposeDiffersOnlyInCredentials: compose.mediated.yml, parsed, is compose.yml without
+// the credential stores. A change to compose.yml that it doesn't follow fails here.
 func TestMediatedComposeDiffersOnlyInCredentials(t *testing.T) {
-	code := func(name string) string {
+	parse := func(name string) map[string]any {
 		b, err := fs.ReadFile(berth.Assets, name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var out []string
-		for _, l := range strings.Split(string(b), "\n") {
-			if at := strings.Index(l, " #"); at >= 0 {
-				l = l[:at]
-			}
-			if l = strings.TrimRight(l, " "); l != "" && !strings.HasPrefix(strings.TrimSpace(l), "#") {
-				out = append(out, l)
-			}
+		var m map[string]any
+		if err := yaml.Unmarshal(b, &m); err != nil {
+			t.Fatalf("%s: %v", name, err)
 		}
-		return strings.Join(out, "\n") + "\n"
+		return m
 	}
-	want := code("compose.yml")
-	for _, c := range [][2]string{
-		{"env_file: ${ORG_DIR}/org.env\n", "env_file: ${BERTH_ENV_FILE:?BERTH_ENV_FILE not set}\n"},
-		{"      HOST_GID: ${HOST_GID:-}\n", "      HOST_GID: ${HOST_GID:-}\n      BERTH_CREDENTIALS: mediated\n"},
-		{"      - ${ORG_DIR}/claude:/home/node/.claude\n", ""},
-		{"      - ${ORG_DIR}/home-config:/home/node/.config\n", ""},
-		{"      - ${ORG_DIR}/ssh:/opt/claude-secrets/ssh:ro\n", ""},
-		{"      - ${ORG_DIR}/sshd:/etc/ssh/keys\n", ""},
-		{"      - ${ORG_DIR}/config:/config:ro\n", "      - ${ORG_DIR}/config:/run/berth-config:ro\n"},
-		{"      - ${ORG_DIR}/quarantine:/quarantine\n", "      - ${ORG_DIR}/quarantine:/quarantine\n      - type: tmpfs\n        target: /run/berth-config/secrets\n        read_only: true\n"},
-	} {
-		if strings.Count(want, c[0]) != 1 {
-			t.Fatalf("compose.yml no longer has %q once:\n%s", c[0], want)
+	want := parse("compose.yml")
+	svc := want["services"].(map[string]any)["claude"].(map[string]any)
+	svc["env_file"] = "${BERTH_ENV_FILE:?BERTH_ENV_FILE not set}"
+	svc["environment"].(map[string]any)["BERTH_CREDENTIALS"] = "mediated"
+	drop := map[string]bool{
+		"${ORG_DIR}/claude:/home/node/.claude":      true,
+		"${ORG_DIR}/home-config:/home/node/.config": true,
+		"${ORG_DIR}/ssh:/opt/claude-secrets/ssh:ro": true,
+		"${ORG_DIR}/sshd:/etc/ssh/keys":             true,
+		"${ORG_DIR}/config:/config:ro":              true,
+	}
+	var vols []any
+	for _, v := range svc["volumes"].([]any) {
+		if !drop[v.(string)] {
+			vols = append(vols, v)
 		}
-		want = strings.Replace(want, c[0], c[1], 1)
 	}
-	if got := code("compose.mediated.yml"); got != want {
-		t.Errorf("compose.mediated.yml:\n%s\nwant:\n%s", got, want)
+	if len(vols) != len(svc["volumes"].([]any))-len(drop) {
+		t.Fatalf("compose.yml no longer has every credential mount: %v", svc["volumes"])
+	}
+	svc["volumes"] = append(vols, "${ORG_DIR}/config:/run/berth-config:ro",
+		map[string]any{"type": "tmpfs", "target": "/run/berth-config/secrets", "read_only": true})
+	got := parse("compose.mediated.yml")
+	gv := got["services"].(map[string]any)["claude"].(map[string]any)["volumes"].([]any)
+	sortVolumes := func(v []any) {
+		sort.Slice(v, func(i, j int) bool { return fmt.Sprint(v[i]) < fmt.Sprint(v[j]) })
+	}
+	sortVolumes(gv)
+	sortVolumes(svc["volumes"].([]any))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("compose.mediated.yml:\n%v\nwant:\n%v", got, want)
 	}
 }

@@ -298,8 +298,10 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
   value [`inspect`](#what-a-container-holds) would give a kind other than `none`. A `*_TOKEN` variable holding none of
   those, such as a placeholder a gateway expects, is given. A line with no `=`, and a value that refers to another
   variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
-  start. `up`, `restart` and `org credentials` name what was left out. Nothing is changed on the host, so going back
-  to `stored` gives everything back.
+  start. `up`, `restart` and `org credentials` name what was left out. Nothing is changed on the host.
+- **Going back to `stored`** (`{"mode":"stored"}`, or `berth org credentials acme stored`) gives the container its
+  credential-store mounts and credential variables again at its next up or restart.
+- **Setting either mode** needs the same access as berth's other org settings (a `write` route) and restarts nothing.
 - **What would give the container a credential is refused** (409, `state`): `account token`, `signin`, `login` and
   `gh`, `org password rotate`, `env set` and `env accept` of a secret, `org remote restart`, `org handback` (ccenv has
   no such mode), and a [supervised process](#supervised-processes) started with a credential in its `env`.
@@ -309,7 +311,7 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
   settings start again at each up or restart. sshd's host keys are made anew too: an SSH client sees a changed host
   key.
 - **git has no key and no `gh` login** in the container; how it reaches repos is up to what mediates. `repo add`
-  registers a repo and says when it couldn't clone it.
+  registers a repo without cloning it, as `--no-clone` does.
 - **What it doesn't do.** berth gives the container no credential; it doesn't stop a session from writing one into the
   workspace, its home or `.mise`, and it doesn't remove what an org that was stored before already wrote there.
   [`inspect`](#what-a-container-holds) doesn't read files. A new org starts without any.

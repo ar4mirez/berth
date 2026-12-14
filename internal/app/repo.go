@@ -193,6 +193,10 @@ func (a *App) repoAdd(ctx context.Context, o, f string, args []string) error {
 	if !clone {
 		return nil
 	}
+	if ops.Mediated(a, o) {
+		sayf(a.Stdout, "Not cloned: %s's credentials are mediated, so its repos are registered without cloning them (as --no-clone does).\n", o)
+		return nil
+	}
 	if !a.running(ctx, o) {
 		sayf(a.Stdout, "(container stopped; it will be cloned by: %s repo sync %s)\n", Tool, o)
 		return nil
@@ -203,12 +207,6 @@ func (a *App) repoAdd(ctx context.Context, o, f string, args []string) error {
 		return nil
 	}
 	if a.cloneIn(ctx, o, branch, url, dir) != nil {
-		// The registration stays: the container holds no git credential, and what clones for it
-		// outside berth's transports needs the folder registered, or the sweep takes it.
-		if ops.Mediated(a, o) {
-			sayf(a.Stdout, "Not cloned: %s holds no git credential (its credentials are mediated). /workspace/%s stays registered.\n", o, dir)
-			return nil
-		}
 		if existing == "" {
 			// grep -v "^$dir " "$f" > "$tmp"; cat "$tmp" > "$f": dir is a regexp here (a '.' matches
 			// any character). When nothing is left, grep exits 1 and set -e ends the command.
