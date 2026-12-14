@@ -602,7 +602,7 @@ func addCommands(root *cobra.Command) {
 		// init and env parse their own arguments, as ccenv does: the same messages, and env's
 		// --no-restart only as the 4th argument.
 		writes(&cobra.Command{
-			Use: "init <org> [--name N --email E] [--profile FILE]", Short: "scaffold a new org (berth's own: MANAGER=berth)", DisableFlagParsing: true,
+			Use: "init <org> [--name N --email E] [--profile FILE] [--credentials mediated]", Short: "scaffold a new org (berth's own: MANAGER=berth)", DisableFlagParsing: true,
 			RunE: orgArgs(nthArg(0), nil, false, func(a *app.App, cmd *cobra.Command, args []string) error { return a.Init(cmd.Context(), args) }),
 		}),
 		reads(&cobra.Command{
@@ -613,6 +613,21 @@ func addCommands(root *cobra.Command) {
 				"waiting (accept --list shows the names, accept KEY takes one). The value is never typed on the host.",
 			ValidArgsFunction: completeArgs(orgArg, []string{"ls", "set", "unset", "accept"}),
 			RunE:              onOrgV(nthArg(0), []string{"ls", "list", "set", "unset", "rm", "accept"}, func(a *app.App, cmd *cobra.Command, args []string) error { return a.Env(cmd.Context(), args) }),
+		}),
+		reads(&cobra.Command{
+			Use: "credentials <org> [stored|mediated]", Short: "whether the container gets the org's credentials, or none", Args: cobra.MaximumNArgs(2),
+			Long: "An org's credentials are stored (the default) or mediated: something outside the container does\n" +
+				"what needs a credential, and the container gets no credential store (the Claude config folder,\n" +
+				"/home/node/.config, the git and sshd key folders, the secrets folder) and no credential variable.\n" +
+				"Without a mode, shows it. A change applies at the org's next up or restart: nothing is restarted.",
+			ValidArgsFunction: completeArgs(orgArg, app.CredentialsModes),
+			RunE: onOrgV(nthArg(0), app.CredentialsModes, func(a *app.App, cmd *cobra.Command, args []string) error {
+				var rest []string
+				if len(args) > 1 {
+					rest = args[1:]
+				}
+				return a.Credentials(cmd.Context(), arg(args, 0), rest)
+			}),
 		}),
 		reads(&cobra.Command{
 			Use: "password <org> [show|rotate]", Short: "browser-terminal password", Args: cobra.ArbitraryArgs,

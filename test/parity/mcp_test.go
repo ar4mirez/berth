@@ -210,6 +210,7 @@ func TestBerthMCPConformance(t *testing.T) {
 		"env_list":         {map[string]any{"org": "acme"}, []string{`"schema":"berth.env/v1"`, `"vars":[]`}},
 		"packages_list":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.packages/v1"`, `"packages":[]`}},
 		"mounts_list":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.mounts/v1"`, `"mounts":[]`}},
+		"credentials_show": {map[string]any{"org": "acme"}, []string{`"schema":"berth.credentials/v1"`, `"mode":"stored"`, `"withheld":[]`}},
 		"org_inspect":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.inspect/v1"`, `"inspected":true`, `"kind":"anthropic-key"`, `"process":"worker"`, `"target":"/workspace"`}},
 		"processes_list":   {map[string]any{"org": "acme"}, []string{`"schema":"berth.processes/v1"`, `"name":"worker"`, `"env_names":["API_KEY"]`}},
 		"tools_list":       {map[string]any{"org": "acme"}, []string{`"schema":"berth.tools/v1"`, `"tools":[]`}},

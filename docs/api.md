@@ -156,6 +156,8 @@ others take a JSON body.
 | `GET /v1/orgs/{org}/mounts` | An org's [socket mounts](#socket-mounts), and whether its container has them yet | read | `berth mount ls` |
 | `PUT /v1/orgs/{org}/mounts/{name}` | Mount a Unix socket of the org's host in its container, from its next up or restart: `source`, `target`, `mode` | write | `berth mount add` |
 | `DELETE /v1/orgs/{org}/mounts/{name}` | Remove a socket mount, from the org's next up or restart | write | `berth mount rm` |
+| `GET /v1/orgs/{org}/credentials` | An org's [credentials mode](#mediated-credentials), whether its container still has the other, and the names of the variables kept from it | read | `berth org credentials` |
+| `PUT /v1/orgs/{org}/credentials` | Set it: `mode` is `stored` or `mediated`, from the org's next up or restart | write | `berth org credentials` |
 | `GET /v1/orgs/{org}/tools` | An org's [pinned tools](#pinned-tools), and whether its container installed them | read | `berth tool ls` |
 | `PUT /v1/orgs/{org}/tools/{name}` | Pin a tool to one exact version, installed at the org's next up or restart: `source`, `version` | write | `berth tool set` |
 | `DELETE /v1/orgs/{org}/tools/{name}` | Stop installing a pinned tool at the org's start | write | `berth tool rm` |
@@ -168,7 +170,7 @@ others take a JSON body.
 | `POST /v1/orgs/{org}/up` | Start an org: gets its image if needed, then recreates its container | restart | `berth up` |
 | `POST /v1/orgs/{org}/restart` | Restart an org: recreates its container, applying pending changes (a new image, packages, variables) | restart | `berth restart` |
 | `POST /v1/orgs/{org}/down` | Stop an org: stops and removes its container | restart | `berth down` |
-| `POST /v1/orgs` | Create an org: its directory, keys and settings. It isn't started, and has no Claude account yet | write | `berth org create` |
+| `POST /v1/orgs` | Create an org: its directory, keys and settings (`credentials`: `mediated` for [mediated credentials](#mediated-credentials)). It isn't started, and has no Claude account yet | write | `berth org create` |
 | `DELETE /v1/orgs/{org}` | Remove an org for good: its container, workspace, history, keys, secrets, and its backups here | admin | `berth org destroy` |
 | `POST /v1/orgs/{org}/firewall/on` | Turn an org's egress firewall on | write | `berth fw on` |
 | `POST /v1/orgs/{org}/firewall/off` | Turn an org's egress firewall off: it can reach anything until it is on again | write | `berth fw off` |
@@ -254,9 +256,10 @@ curl --unix-socket "$s" http://berth/v1/orgs/acme/inspect
   container engine's socket (`docker.sock`, `podman.sock`, `containerd.sock`…) or a directory that holds one;
   `credentials` marks a mount target where keys, tokens or logins are conventionally kept (`/config`,
   `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets`, `/etc/ssh`, an `.ssh` or `.aws` directory…). It
-  says where a mount is, not what it holds: it is not proof that a credential is there. Every berth org has five:
-  `/config`, `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets/ssh` and `/etc/ssh/keys`. How to treat
-  them is the caller's policy. `host-root` is the host's whole filesystem. `unknown` is a bind-mounted directory
+  says where a mount is, not what it holds: it is not proof that a credential is there. An org whose credentials are
+  stored has five: `/config`, `/home/node/.claude`, `/home/node/.config`, `/opt/claude-secrets/ssh` and
+  `/etc/ssh/keys`; one with [mediated credentials](#mediated-credentials) has none. How to treat them is the caller's
+  policy. `host-root` is the host's whole filesystem. `unknown` is a bind-mounted directory
   whose entries berth couldn't all look at (one it can't read, or one of more than 1000 entries): it may hold a
   socket, so it is not clean.
 - **What it doesn't look at.** Of a bind-mounted directory it reads only the names and types of its own entries,
@@ -265,6 +268,54 @@ curl --unix-socket "$s" http://berth/v1/orgs/acme/inspect
   environment after it started. [`GET /v1/accounts`](json.md) says which logins an org has.
 - **It needs an engine whose inspect berth reads:** Docker or Podman. An org on Apple's `container` is not
   inspected.
+
+## Mediated credentials
+
+An org's credentials are **stored** (the default) or **mediated**. Mediated is for an org whose container may hold no
+credential and no credential store: something outside it does what needs one, such as a gateway on the org's host
+that the org reaches through a [socket mount](#socket-mounts).
+
+```bash
+curl --unix-socket "$s" -X POST -d '{"org":"acme","credentials":"mediated"}' http://berth/v1/orgs          # a new org
+curl --unix-socket "$s" -X PUT -d '{"mode":"mediated"}' http://berth/v1/orgs/acme/credentials             # or one there is
+curl --unix-socket "$s" -X POST -d '{"confirm":"acme"}' http://berth/v1/orgs/acme/restart                 # applies it
+```
+
+On the command line: `berth org create acme --credentials mediated`, and `berth org credentials acme [mediated|stored]`.
+It is kept as `BERTH_CREDENTIALS` in `org.env`.
+
+- **It applies at the org's next up or restart,** which setting it doesn't do. Until then `pending` is `true`
+  ([`berth.credentials/v1`](json.md#berthcredentialsv1-org-credentials-org)). The host needs a berth that has this
+  mode: the container comes from that berth's image.
+- **No credential store is mounted:** not Claude's config folder (`/home/node/.claude`), `/home/node/.config`, the
+  git key (`/opt/claude-secrets/ssh`), sshd's host keys (`/etc/ssh/keys`) or the secrets folder. The workspace,
+  `.mise`, quarantine and socket mounts are as before. The org's config folder (`repos.txt`, `firewall.txt`,
+  `authorized_keys`, pinned tools, setup script) is mounted read-only at `/run/berth-config`, with an empty read-only
+  tmpfs over its `secrets/`, and `/config` in the container is a link to it.
+- **No credential variable is given.** berth gives the container a copy of `org.env` and of the variable
+  [files](secrets.md) without: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN` and the
+  GitHub Enterprise ones; any name with `API_KEY`, `APIKEY`, `SECRET`, `PASSWORD` or `PASSWD` as a word in it; and any
+  value [`inspect`](#what-a-container-holds) would give a kind other than `none`. A `*_TOKEN` variable holding none of
+  those, such as a placeholder a gateway expects, is given. A line with no `=`, and a value that refers to another
+  variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
+  start. `up`, `restart` and `org credentials` name what was left out. Nothing is changed on the host, so going back
+  to `stored` gives everything back.
+- **What would give the container a credential is refused** (409, `state`): `account token`, `signin`, `login` and
+  `gh`, `org password rotate`, `env set` and `env accept` of a secret, `org remote restart`, `org handback` (ccenv has
+  no such mode), and a [supervised process](#supervised-processes) started with a credential in its `env`.
+- **What doesn't run:** Remote Control (its state is `off`) and the browser terminal, which has no password. sshd,
+  the shared tmux session, the firewall, the repo policy, pinned tools and supervised processes run as before.
+- **What doesn't last:** nothing under `/home/node` but `.mise` outlives the container, so Claude's history and
+  settings start again at each up or restart. sshd's host keys are made anew too: an SSH client sees a changed host
+  key.
+- **git has no key and no `gh` login** in the container; how it reaches repos is up to what mediates. `repo add`
+  registers a repo and says when it couldn't clone it.
+- **What it doesn't do.** berth gives the container no credential; it doesn't stop a session from writing one into the
+  workspace, its home or `.mise`, and it doesn't remove what an org that was stored before already wrote there.
+  [`inspect`](#what-a-container-holds) doesn't read files. A new org starts without any.
+- **Not on Apple's `container`.**
+- **An older berth ignores the setting** and starts the org with every credential store: after `berth system upgrade
+  --rollback`, or on a host whose berth is older, don't start a mediated org.
 
 ## Socket mounts
 

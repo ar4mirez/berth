@@ -75,6 +75,7 @@ uses to refuse writes under `--read-only`.
 | `org_inspect` | the kind of value in each variable of a running org's container, and its mounts; never a value | |
 | `packages_list`, `package_presets` | the system packages an org's image adds; the @presets and what each stands for | |
 | `mounts_list` | an org's socket mounts, and whether its container has them | |
+| `credentials_show` | whether an org's container gets its credentials, or none ([mediated credentials](../api.md#mediated-credentials)); setting that is the API's and the command line's | |
 | `tools_list` | an org's pinned tools, and whether its container installed them | |
 | `placement_keys` | the public keys that verify supervised processes' placement tokens | |
 | `processes_list`, `process_show` | a running org's supervised processes, and one of them | |
@@ -86,7 +87,7 @@ uses to refuse writes under `--read-only`.
 | `repo_sync` | clone the registered repos that aren't in /workspace yet | `--allow-writes` |
 | `packages_add`, `packages_remove` | change the system packages an org's image adds (there after its next restart) | `--allow-writes` |
 | `remote_restart` | restart Remote Control inside a running org: the service, not the container | `--allow-writes` |
-| `org_create` | create an org: its directory, keys and settings. It isn't started, and signing it in needs a terminal | `--allow-writes` |
+| `org_create` | create an org: its directory, keys and settings, `credentials: mediated` if its container may hold none. It isn't started, and signing it in needs a terminal | `--allow-writes` |
 | `repo_audit`, `remote_logs` | the workspace against the registered repos; the last lines of Remote Control's log | |
 | `repo_adopt`, `repo_new` | register folders already in /workspace; create a new repository, on GitHub or local | `--allow-writes` |
 | `packages_build` | build an org's image with its packages now | `--allow-writes` |

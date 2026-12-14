@@ -17,6 +17,8 @@ You are running inside an isolated per-organization container managed by berth. 
 ## Secrets
 Never ask for a secret in the conversation. If a task needs an API key the org doesn't have, ask the user to run `berth-secret-drop KEY` in this org's terminal (it reads the value hidden), then on the host `berth env accept <org>`. The variable is set after the org's next restart.
 
+If `/etc/claude-env/mediated` exists, this org holds no credentials: whatever needs one is done outside the container. Don't ask for secrets, don't sign in to anything (`claude`, `gh`) and don't store a key or token. Everything under `/home/node` except `.mise` is also gone when the container is recreated (Claude history, settings, shell history); mise tools persist.
+
 ## Network
 Outbound traffic goes through an allowlist firewall. A connection error, "Connection refused" or "administratively prohibited" usually means the host is blocked. Don't work around it: name the exact host(s) and ask the user to run on the host `berth fw allow <org> <host>`. Presets exist for common ecosystems (`@python @go @rust @ruby @node @docker ...`).
 

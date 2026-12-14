@@ -3,6 +3,8 @@ package host
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/ar4mirez/berth/internal/contract"
 )
 
 // OrgSpec is the container an org runs, as compose.yml describes it (#43, phase 1 of
@@ -23,7 +25,10 @@ type OrgSpec struct {
 	Env     map[string]string
 	Ports   []PortSpec
 	Mounts  []MountSpec
-	CapAdd  []string
+	// Tmpfs are read-only tmpfs mounts, by where they are in the container, each covering what a
+	// bind mount would show there (compose.mediated.yml's secrets folder).
+	Tmpfs  []string
+	CapAdd []string
 	// Memory and CPUs are the limits as written (8g, 4 or 0.5).
 	Memory, CPUs string
 	// Restart is the restart policy; Init whether the engine adds its own init (tini is the
@@ -53,7 +58,18 @@ var orgMounts = []struct {
 	{"config", "/config", true}, {"quarantine", "/quarantine", false},
 }
 
-// NewOrgSpec is compose.yml for one org. env is what berth gives compose (ORG, ORG_DIR,
+// mediatedMounts are compose.mediated.yml's binds: none of the credential stores, and the org's
+// config folder at contract.MediatedConfig.
+var mediatedMounts = []struct {
+	dir, target string
+	ro          bool
+}{
+	{"workspace", "/workspace", false}, {"mise", "/home/node/.mise", false},
+	{"config", contract.MediatedConfig, true}, {"quarantine", "/quarantine", false},
+}
+
+// NewOrgSpec is compose.yml for one org, or compose.mediated.yml when env says the org's
+// credentials are mediated: EnvFile is then BERTH_ENV_FILE. env is what berth gives compose (ORG, ORG_DIR,
 // BIND_ADDR, HOST_UID, HOST_GID, the image's variables, BERTH_USERNS and BERTH_USER, CPUS), org is
 // the org's org.env, and envFile its path. A variable is looked up as compose does: the
 // process's environment first, then the env file.
@@ -91,7 +107,15 @@ func NewOrgSpec(env, org map[string]string, envFile string) (OrgSpec, error) {
 		Restart:    "unless-stopped",
 		UsernsMode: get("BERTH_USERNS", ""), User: get("BERTH_USER", ""),
 	}
-	for _, m := range orgMounts {
+	mounts := orgMounts
+	if env[contract.CredentialsVar] == "mediated" {
+		if env["BERTH_ENV_FILE"] == "" {
+			return OrgSpec{}, fmt.Errorf("an org with mediated credentials needs BERTH_ENV_FILE")
+		}
+		s.EnvFile, s.Env[contract.CredentialsVar] = env["BERTH_ENV_FILE"], "mediated"
+		mounts, s.Tmpfs = mediatedMounts, []string{contract.MediatedSecrets}
+	}
+	for _, m := range mounts {
 		s.Mounts = append(s.Mounts, MountSpec{Source: dir + "/" + m.dir, Target: m.target, ReadOnly: m.ro})
 	}
 	// The org's socket mounts (#216): each socket's directory, read-write, as the second compose

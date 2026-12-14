@@ -85,6 +85,9 @@ func (a *App) Token(ctx context.Context, args []string) error {
 	if err := a.needOwnedOrg(o); err != nil {
 		return err
 	}
+	if err := a.refuseMediated(o, "no Claude token is kept for it"); err != nil {
+		return err
+	}
 	t := ""
 	if !paste {
 		if err := a.needUp(ctx, o); err != nil {
@@ -136,6 +139,9 @@ func (a *App) Auth(ctx context.Context, o string) error {
 	if err := a.needOwnedOrg(o); err != nil {
 		return err
 	}
+	if err := a.refuseMediated(o, "it has no Claude sign-in"); err != nil {
+		return err
+	}
 	if err := a.needUp(ctx, o); err != nil {
 		return err
 	}
@@ -155,6 +161,9 @@ const logoutScript = "env -u CLAUDE_CODE_OAUTH_TOKEN claude auth logout >/dev/nu
 // then Remote Control's status and a warning if another org uses the same Claude organization.
 func (a *App) Login(ctx context.Context, o string) error {
 	if err := a.needOwnedOrg(o); err != nil {
+		return err
+	}
+	if err := a.refuseMediated(o, "it has no Claude login"); err != nil {
 		return err
 	}
 	if err := a.needUp(ctx, o); err != nil {
@@ -382,6 +391,9 @@ func (a *App) ghAccount(ctx context.Context, o string) string {
 // GhLogin is `ccenv gh-login <org> [--force]`: sign the gh CLI in inside the container (device code).
 func (a *App) GhLogin(ctx context.Context, o, flag string) error {
 	if err := a.needOwnedOrg(o); err != nil {
+		return err
+	}
+	if err := a.refuseMediated(o, "it has no gh login"); err != nil {
 		return err
 	}
 	if err := a.needUp(ctx, o); err != nil {

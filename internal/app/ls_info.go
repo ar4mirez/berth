@@ -58,12 +58,18 @@ func (a *App) Info(ctx context.Context, o string) error {
 	if url == "" {
 		url = "not set up yet; run: " + Tool + " login " + o
 	}
+	browser := fmt.Sprintf("http://%s:%s   (password: %s password %s)", in.AddressText, in.TTYDRaw, Tool, o)
+	key := in.GitPublicKey
+	if ops.Mediated(a, o) {
+		url, browser = "off (credentials are mediated)", "off (credentials are mediated)"
+		key = "none in the container (credentials are mediated)"
+	}
 	sayf(a.Stdout, `== %[1]s ==  (container claude-%[1]s, %[2]s)
 
 claude.ai / Claude app  %[3]s
 Terminal on this host   %[4]s attach %[1]s
 SSH (any device)        ssh -t -p %[5]s node@%[6]s tmux new -A -s main
-Browser terminal        http://%[6]s:%[7]s   (password: %[4]s password %[1]s)
+Browser terminal        %[7]s
 VS Code / Cursor        Remote-SSH to host "claude-%[1]s" (ssh config below)
 Headless                %[4]s run %[1]s "your prompt"
 
@@ -74,7 +80,7 @@ Host claude-%[1]s
   User node
 
 Git public key:  %[8]s
-`, o, in.State, url, Tool, in.SSHRaw, in.AddressText, in.TTYDRaw, in.GitPublicKey)
+`, o, in.State, url, Tool, in.SSHRaw, in.AddressText, browser, key)
 	if t := in.Tunnel; t != nil {
 		sayf(a.Stdout, "\nSSH tunnel              %s connect %s   (then SSH and the browser terminal above, on 127.0.0.1)\n", Tool, t.Connect)
 		if t.SSHTarget != "" {

@@ -28,13 +28,18 @@ func (a pkgEditArgs) auditArgs() map[string]any {
 }
 
 type orgCreateArgs struct {
-	Org   string `json:"org" jsonschema:"the new org's name: lowercase letters, digits and dashes; acme@box1 creates it on a registered host"`
-	Name  string `json:"name,omitempty" jsonschema:"the name its git commits carry (the host's own git user.name when empty)"`
-	Email string `json:"email,omitempty" jsonschema:"the email its git commits carry (the host's own git user.email when empty)"`
+	Org         string `json:"org" jsonschema:"the new org's name: lowercase letters, digits and dashes; acme@box1 creates it on a registered host"`
+	Name        string `json:"name,omitempty" jsonschema:"the name its git commits carry (the host's own git user.name when empty)"`
+	Email       string `json:"email,omitempty" jsonschema:"the email its git commits carry (the host's own git user.email when empty)"`
+	Credentials string `json:"credentials,omitempty" jsonschema:"mediated: the org's container gets no credential store and no credential variable, from its first start; stored is the default"`
 }
 
 func (a orgCreateArgs) auditArgs() map[string]any {
-	return map[string]any{"org": a.Org, "name": a.Name, "email": a.Email}
+	m := map[string]any{"org": a.Org, "name": a.Name, "email": a.Email}
+	if a.Credentials != "" {
+		m["credentials"] = a.Credentials
+	}
+	return m
 }
 
 type orgDestroyArgs struct {
@@ -119,7 +124,7 @@ func (s *server) moreTools() {
 				return Changed{}, err
 			}
 			args := []string{o}
-			for _, f := range [][2]string{{"--name", in.Name}, {"--email", in.Email}} {
+			for _, f := range [][2]string{{"--name", in.Name}, {"--email", in.Email}, {"--credentials", in.Credentials}} {
 				if err := flagLike(f[0][2:], f[1]); err != nil {
 					return Changed{}, err
 				}

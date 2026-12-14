@@ -57,7 +57,8 @@ const (
 	FlagUnknown = "unknown"
 )
 
-// composeVars are what compose.yml's environment: adds to every org (host.NewOrgSpec).
+// composeVars are what compose.yml's environment: adds to every org (host.NewOrgSpec);
+// compose.mediated.yml's adds BERTH_CREDENTIALS to them.
 var composeVars = []string{"ORG", "HOST_UID", "HOST_GID"}
 
 // daemonSockets are the container engines' sockets, by file name, and daemonDirs the directories
@@ -205,7 +206,7 @@ func (in *inspection) containerEnv(ctx context.Context, s System, org string, c 
 		k, v, _ := strings.Cut(kv, "=")
 		source := InspectContainer
 		switch {
-		case slices.Contains(composeVars, k):
+		case slices.Contains(composeVars, k), k == contract.CredentialsVar && v == CredentialsMediated:
 			source = InspectCompose
 		case orgVars[k]:
 			source = InspectOrg

@@ -41,6 +41,7 @@ var Documents = []Document{
 	{"berth.packages/v1", "pkg <org>", Packages{}},
 	{"berth.package-presets/v1", "pkg <org> presets", PackagePresetsDoc{}},
 	{"berth.mounts/v1", "mount <org>", Mounts{}},
+	{"berth.credentials/v1", "credentials <org>", Credentials{}},
 	{"berth.mount/v1", "mount <org> add", MountDoc{}},
 	{"berth.inspect/v1", "GET /v1/orgs/{org}/inspect", Inspect{}},
 	{"berth.tools/v1", "tool <org>", Tools{}},

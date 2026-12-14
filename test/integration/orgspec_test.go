@@ -34,11 +34,17 @@ func TestOrgSpecMatchesCompose(t *testing.T) {
 		}
 	}
 
+	// The env file berth makes for mediated credentials: org.env without them.
+	mediatedEnv := filepath.Join(f.orgDir, "mediated.env")
+	mustDo(t, os.WriteFile(mediatedEnv, []byte("GIT_USER_NAME=Test User\nSSH_PORT=2290\nTTYD_PORT=7790\n"), 0o600))
+	allVars := orgVars
+
 	for _, c := range []struct {
 		name  string
 		extra map[string]string
 	}{
 		{"ccenv's", nil},
+		{"mediated credentials", map[string]string{"BERTH_CREDENTIALS": "mediated", "BERTH_ENV_FILE": mediatedEnv}},
 		{"berth's image, rootless Podman, a CPU cap", map[string]string{"CLAUDE_ENV_IMAGE": "berth/claude-env", "IMAGE_TAG": "0123456789ab",
 			"CLAUDE_ENV_IMAGE_DIR": t.TempDir(), "BERTH_USERNS": "keep-id", "BERTH_USER": "0:0", "CPUS": "0.5"}},
 	} {
@@ -51,10 +57,14 @@ func TestOrgSpecMatchesCompose(t *testing.T) {
 				env[k] = v
 			}
 			envFile := filepath.Join(f.orgDir, "org.env")
-			spec, err := host.NewOrgSpec(env, orgVars, envFile)
+			spec, err := host.NewOrgSpec(env, allVars, envFile)
 			mustDo(t, err)
+			file, orgVars := "compose.yml", allVars
+			if env["BERTH_CREDENTIALS"] == "mediated" {
+				file, orgVars = "compose.mediated.yml", map[string]string{"GIT_USER_NAME": "Test User", "SSH_PORT": "2290", "TTYD_PORT": "7790"}
+			}
 
-			cmd := exec.Command("docker", "compose", "-f", filepath.Join(f.root, "compose.yml"), "--env-file", envFile, "config", "--format", "json")
+			cmd := exec.Command("docker", "compose", "-f", filepath.Join(f.root, file), "--env-file", envFile, "config", "--format", "json")
 			cmd.Env = os.Environ()
 			for k, v := range env {
 				cmd.Env = append(cmd.Env, k+"="+v)
@@ -137,7 +147,13 @@ func TestOrgSpecMatchesCompose(t *testing.T) {
 				check(fmt.Sprintf("port %d", i), fmt.Sprintf("%s:%s:%d", s.Ports[i].HostIP, s.Ports[i].Published, s.Ports[i].Target),
 					spec.Ports[i].HostIP+":"+spec.Ports[i].Host+":"+spec.Ports[i].Container)
 			}
-			check("number of mounts", len(s.Volumes), len(spec.Mounts))
+			check("number of mounts", len(s.Volumes), len(spec.Mounts)+len(spec.Tmpfs))
+			for i, target := range spec.Tmpfs {
+				if at := len(spec.Mounts) + i; at < len(s.Volumes) {
+					v := s.Volumes[at]
+					check("tmpfs "+target, fmt.Sprintf("%s %s ro=%v", v.Type, v.Target, v.ReadOnly), fmt.Sprintf("tmpfs %s ro=true", target))
+				}
+			}
 			for i := range min(len(s.Volumes), len(spec.Mounts)) {
 				v, m := s.Volumes[i], spec.Mounts[i]
 				check("mount "+m.Target, fmt.Sprintf("%s %s:%s ro=%v", v.Type, v.Source, v.Target, v.ReadOnly), fmt.Sprintf("bind %s:%s ro=%v", m.Source, m.Target, m.ReadOnly))

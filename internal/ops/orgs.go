@@ -57,7 +57,8 @@ func orgStatuses(ctx context.Context, s System, started bool) []OrgStatus {
 				r.StartedAt = StartedAt(ctx, s, o)
 			}
 		}
-		r.Token = s.Secret(o, "CLAUDE_CODE_OAUTH_TOKEN")+s.Secret(o, "ANTHROPIC_API_KEY") != ""
+		// A mediated org's container has none, whatever the host keeps for it.
+		r.Token = s.Secret(o, "CLAUDE_CODE_OAUTH_TOKEN")+s.Secret(o, "ANTHROPIC_API_KEY") != "" && !Mediated(s, o)
 		r.SSHRaw, r.TTYDRaw = env(s, o, "SSH_PORT"), env(s, o, "TTYD_PORT")
 		r.SSHPort, r.TTYDPort = PortOf(r.SSHRaw), PortOf(r.TTYDRaw)
 		rows = append(rows, r)
@@ -73,6 +74,9 @@ func RemoteState(ctx context.Context, s System, org string) string {
 	case env(s, org, "REMOTE_CONTROL") == "0":
 		return "off"
 	case !RemoteLoggedIn(ctx, s, org):
+		if Mediated(s, org) {
+			return "off" // there is no login to make: the entrypoint doesn't start it
+		}
 		return "login-needed"
 	case RemoteRunning(ctx, s, org):
 		return "on"

@@ -44,6 +44,7 @@ Docs: https://ar4mirez.github.io/berth/reference/commands/berth_org/
 * [berth org claude](berth_org_claude.md)	 - interactive claude in /workspace (or --cwd)
 * [berth org connect](berth_org_connect.md)	 - an SSH tunnel to an org on a registered host: its SSH and browser terminal on 127.0.0.1 here
 * [berth org create](berth_org_create.md)	 - scaffold a new org (berth's own: MANAGER=berth)
+* [berth org credentials](berth_org_credentials.md)	 - whether the container gets the org's credentials, or none
 * [berth org destroy](berth_org_destroy.md)	 - offboard: remove the org, its container, history, secrets and backups
 * [berth org down](berth_org_down.md)	 - stop the container
 * [berth org exec](berth_org_exec.md)	 - run a command in the container as node (for tools)

@@ -1,12 +1,13 @@
 // Package berth holds the files berth ships with: the container image's build context (image/) and
-// the per-org compose.yml. internal/assets writes them out to the state root.
+// the per-org compose.yml, with compose.mediated.yml for orgs whose credentials are mediated. internal/assets writes them out to the state root.
 package berth
 
 import "embed"
 
-// Assets is image/ (every file, dotfiles included) and compose.yml, as in this checkout.
+// Assets is image/ (every file, dotfiles included), compose.yml and compose.mediated.yml, as in
+// this checkout.
 //
-//go:embed compose.yml all:image
+//go:embed compose.yml compose.mediated.yml all:image
 var Assets embed.FS
 
 // Docs is berth's documentation and PARITY.md, as in this checkout: `berth mcp` serves them to

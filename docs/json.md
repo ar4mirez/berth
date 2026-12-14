@@ -80,6 +80,7 @@ from it; a field that may be `null` says so.
 | `berth.package-presets/v1` | `pkg presets <org>` | [`package-presets.v1.json`](schemas/package-presets.v1.json) |
 | `berth.mounts/v1` | `mount ls <org>` | [`mounts.v1.json`](schemas/mounts.v1.json) |
 | `berth.mount/v1` | `PUT /v1/orgs/{org}/mounts/{name}` | [`mount.v1.json`](schemas/mount.v1.json) |
+| `berth.credentials/v1` | `org credentials <org>` | [`credentials.v1.json`](schemas/credentials.v1.json) |
 | `berth.inspect/v1` | `GET /v1/orgs/{org}/inspect` (the API, not a command) | [`inspect.v1.json`](schemas/inspect.v1.json) |
 | `berth.tools/v1` | `tool ls <org>` | [`tools.v1.json`](schemas/tools.v1.json) |
 | `berth.placement-keys/v1` | `placement keys` | [`placement-keys.v1.json`](schemas/placement-keys.v1.json) |
@@ -498,6 +499,21 @@ One socket mount, as it was set: the fields of a `mounts[]` entry, with `schema`
 ```json
 { "schema": "berth.mount/v1", "org": "acme", "name": "agent", "source": "/run/agent/agent.sock", "target": "/run/berth-mounts/agent/agent.sock", "mode": "rw", "applied": false }
 ```
+
+## `berth.credentials/v1`: `org credentials <org>`
+
+Whether an org's container gets its credentials (`GET /v1/orgs/{org}/credentials`, and the answer of the `PUT`;
+[mediated credentials](api.md#mediated-credentials)). Never a value.
+
+```json
+{ "schema": "berth.credentials/v1", "org": "acme", "mode": "mediated", "pending": true, "withheld": ["GH_TOKEN"] }
+```
+
+| Field | Meaning |
+|---|---|
+| `mode` | `stored` (the default) or `mediated`: what the org's next up or restart does |
+| `pending` | whether the running container was made under the other mode |
+| `withheld` | the names of the org's variables its container isn't given under `mediated`; empty when `stored` |
 
 ## `berth.inspect/v1`: `GET /v1/orgs/{org}/inspect`
 

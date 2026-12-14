@@ -61,6 +61,7 @@ Each org's settings, in `orgs/<org>/org.env` (0600). `berth init` writes it with
 | Key | Meaning |
 |---|---|
 | `MANAGER` | `berth` for berth's orgs (ccenv refuses them); no line means ccenv's |
+| `BERTH_CREDENTIALS` | `mediated` gives the container no credential store or credential variable; `stored` (no line) is the default (`berth org credentials`, [mediated credentials](../api.md#mediated-credentials)) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | the org's 1-year Claude token (`berth token`) |
 | `ANTHROPIC_API_KEY` | instead of the token: API (Console) billing |
 | `GIT_USER_NAME`, `GIT_USER_EMAIL` | the org's git identity |

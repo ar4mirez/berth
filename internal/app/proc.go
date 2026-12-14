@@ -302,6 +302,11 @@ func (a *App) ProcStart(ctx context.Context, o, name string, spec ops.ProcSpec) 
 		return ops.Process{}, err
 	}
 	spec.Env = maps.Clone(spec.Env) // the caller's own map stays as it was
+	for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
+		if err := a.refuseCredentialVar(o, k, spec.Env[k]); err != nil {
+			return ops.Process{}, err
+		}
+	}
 	if _, ok := spec.Env[PlacementEnv]; ok {
 		return ops.Process{}, ops.Usage("env %s is berth's: it names the process's placement token", PlacementEnv)
 	}

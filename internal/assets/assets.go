@@ -39,6 +39,7 @@ var executable = map[string]bool{
 // Set is a materialized (or overridden) set of assets.
 type Set struct {
 	Compose  string // compose.yml path
+	Mediated string // compose.mediated.yml path: compose.yml for an org with mediated credentials
 	ImageDir string // the image build context
 	Tag      string // berth/claude-env:<12 hex>
 }
@@ -97,7 +98,7 @@ func Embedded(stateRoot string) (Set, error) {
 		return Set{}, err
 	}
 	dir := path.Join(stateRoot, Dir)
-	return Set{Compose: path.Join(dir, "compose.yml"), ImageDir: path.Join(dir, "image"), Tag: ImageRepo + ":" + hashOf(all, "image/")[:12]}, nil
+	return Set{Compose: path.Join(dir, "compose.yml"), Mediated: path.Join(dir, "compose.mediated.yml"), ImageDir: path.Join(dir, "image"), Tag: ImageRepo + ":" + hashOf(all, "image/")[:12]}, nil
 }
 
 // LockFile is the state root's lock, in berth's own directory (git-ignored with the rest of it).

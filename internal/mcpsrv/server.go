@@ -97,6 +97,7 @@ func New(opts Options) (*mcp.Server, []Spec) {
 	s.secretTools()
 	s.passwordTools()
 	s.mountTools()
+	s.credentialsTools()
 	s.procTools()
 	s.toolPinTools()
 	s.resources()

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/ar4mirez/berth/internal/contract"
 )
 
 // The Engine API path (#43, docs/prd/043-engine-api.md). On a Docker host, an org's
@@ -111,6 +113,15 @@ func (e apiExec) compose(ctx context.Context, c Cmd, file, envFile string, verb 
 	spec, err := NewOrgSpec(envOf(c.Env), orgVars, envFile)
 	if err != nil {
 		return err
+	}
+	// The container's variables come from the spec's env file: org.env, or for mediated
+	// credentials the one berth made from it. Only an up reads them.
+	if spec.EnvFile != envFile && verb[0] == "up" {
+		raw.Reset()
+		if err := e.inner.Run(ctx, Cmd{Args: []string{"cat", spec.EnvFile}, Stdout: &raw, Stderr: io.Discard}); err != nil {
+			return fmt.Errorf("reading %s: %w", spec.EnvFile, err)
+		}
+		orgEnv = envFileVars(raw.Bytes())
 	}
 	if !path.IsAbs(spec.BuildContext) {
 		spec.BuildContext = path.Join(path.Dir(firstFile(file)), spec.BuildContext)
@@ -255,7 +266,10 @@ func (s OrgSpec) createBody(orgEnv [][2]string, file string) (map[string]any, er
 		}
 		vars[kv[0]] = kv[1]
 	}
-	for _, k := range []string{"ORG", "HOST_UID", "HOST_GID"} {
+	for _, k := range []string{"ORG", "HOST_UID", "HOST_GID", contract.CredentialsVar} {
+		if _, set := s.Env[k]; !set {
+			continue
+		}
 		if _, ok := vars[k]; !ok {
 			order = append(order, k)
 		}
@@ -292,6 +306,13 @@ func (s OrgSpec) createBody(orgEnv [][2]string, file string) (map[string]any, er
 	}
 	if s.UsernsMode != "" {
 		host["UsernsMode"] = s.UsernsMode
+	}
+	if len(s.Tmpfs) > 0 {
+		var mounts []map[string]any
+		for _, t := range s.Tmpfs {
+			mounts = append(mounts, map[string]any{"Type": "tmpfs", "Target": t, "ReadOnly": true})
+		}
+		host["Mounts"] = mounts
 	}
 	body := map[string]any{
 		"Image": s.Image, "Hostname": s.Hostname, "Env": env, "Labels": s.labels(file), "ExposedPorts": exposed,

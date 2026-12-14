@@ -22,6 +22,7 @@ func shipped(t *testing.T, name string) string {
 // ships them (the embedded copy, which is also what legacy runs through legacy/image).
 func TestImageAndComposeAgree(t *testing.T) {
 	compose := shipped(t, "compose.yml")
+	mediated := shipped(t, "compose.mediated.yml")
 	entrypoint := shipped(t, "image/entrypoint.sh")
 	dockerfile := shipped(t, "image/Dockerfile")
 	firewall := shipped(t, "image/init-firewall.sh")
@@ -71,6 +72,10 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"Remote Control supervisor: the process restart stops", shipped(t, "image/rc-supervisor.sh"), `PROC="^$CLAUDE remote-control"`},
 		{"Remote Control supervisor: the log line restart waits for", shipped(t, "image/rc-supervisor.sh"), `log "` + RemoteControlStarting + `"`},
 		{"Remote Control supervisor: the blocked line", shipped(t, "image/rc-supervisor.sh"), `log "` + RemoteControlBlocked + `, retrying in 1h"`},
+		{"mediated credentials: the config folder, read-only", mediated, "${ORG_DIR}/config:" + MediatedConfig + ":ro"},
+		{"mediated credentials: the secrets folder covered", mediated, "target: " + MediatedSecrets + "\n        read_only: true\n"},
+		{"mediated credentials: compose sets the mode", mediated, CredentialsVar + ": mediated\n"},
+		{"mediated credentials: /config links to the folder", entrypoint, "[ -e " + Config + " ] || ln -s " + MediatedConfig + " " + Config + "\n"},
 		{"runtime UID remap: first in the entrypoint", entrypoint, ". /usr/local/lib/claude-env/uid-remap.sh\n"},
 	}
 	for _, c := range checks {

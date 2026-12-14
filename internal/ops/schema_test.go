@@ -128,6 +128,7 @@ func TestDocumentsValidate(t *testing.T) {
 	mount := Mount{Name: "agent", Source: "/run/agent/agent.sock", Target: "/run/berth-mounts/agent/agent.sock", Mode: "rw", Applied: true}
 	samples := []any{g, Image{Schema: "berth.image/v1", Tag: "berth/claude-env:0123456789ab"}, doc,
 		Mounts{Schema: "berth.mounts/v1", Org: "acme", Mounts: []Mount{mount}, Pending: false},
+		Credentials{Schema: "berth.credentials/v1", Org: "acme", Mode: CredentialsMediated, Pending: true, Withheld: []string{"GH_TOKEN"}},
 		Inspect{Schema: "berth.inspect/v1", Org: "acme", State: "running", Inspected: true,
 			Sources:     []InspectSource{{Name: InspectOrg, Status: StatusInspected}},
 			Environment: []InspectVar{{Name: "GH_TOKEN", Source: InspectOrg, Kind: KindGitHubToken}},

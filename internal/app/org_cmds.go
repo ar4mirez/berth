@@ -63,6 +63,9 @@ func (a *App) Password(ctx context.Context, o, sub string) error {
 		sayf(a.Stdout, "user: node\npass: %s\n", cutField2(b))
 		return nil
 	case "rotate":
+		if err := a.refuseMediated(o, "it runs no browser terminal"); err != nil {
+			return err
+		}
 		pw, err := newPassword()
 		if err != nil {
 			return err
@@ -97,7 +100,7 @@ var envReserved = strings.Fields(`ORG ORG_DIR HOST_UID HOST_GID MANAGER CCENV_EN
   SHARED_ACCOUNT IMAGE_TAG CLAUDE_CODE_VERSION CLAUDE_CONFIG_DIR DISABLE_AUTOUPDATER LANG PATH HOME USER SHELL`)
 
 // berth sets these for compose too, so they are reserved as well (PARITY.md).
-var berthReserved = []string{"CLAUDE_ENV_IMAGE", "CLAUDE_ENV_IMAGE_DIR"}
+var berthReserved = []string{"CLAUDE_ENV_IMAGE", "CLAUDE_ENV_IMAGE_DIR", contract.CredentialsVar, "BERTH_ENV_FILE"}
 
 // Env is `ccenv env <org> [ls | set KEY | unset KEY] [--no-restart]`: custom env vars for the
 // container, listed in CCENV_ENV_KEYS (the entrypoint snapshots them for SSH sessions).
@@ -197,6 +200,9 @@ func (a *App) Env(ctx context.Context, args []string) error {
 		}
 		if strings.Contains(val, "'") {
 			return errors.New("values containing a single quote (') aren't supported")
+		}
+		if err := a.refuseCredentialVar(o, key, val); err != nil {
+			return err
 		}
 		if err := relock(); err != nil {
 			return err
@@ -303,6 +309,9 @@ func (a *App) envAccept(ctx context.Context, o string, args []string) error {
 		default:
 			want = append(want, x)
 		}
+	}
+	if err := a.refuseMediated(o, "no secret is taken from inside it"); err != nil {
+		return err
 	}
 	if err := a.needUp(ctx, o); err != nil {
 		return err
@@ -431,6 +440,9 @@ func (a *App) Remote(ctx context.Context, o, sub string, flags ...string) error 
 		if err := a.writable(o, "restart Remote Control"); err != nil {
 			return err
 		}
+		if err := a.refuseMediated(o, "it runs no Remote Control"); err != nil {
+			return err
+		}
 	} else if err := a.needOrg(o); err != nil {
 		return err
 	}
@@ -458,6 +470,8 @@ func (a *App) remoteStatus(ctx context.Context, o string) error {
 		return a.writeJSON(st)
 	}
 	switch st.State {
+	case "off":
+		sayf(a.Stdout, "Remote Control: off (%s's credentials are mediated)\n", o)
 	case "login-needed":
 		sayf(a.Stdout, "Remote Control: not logged in. Run: %s login %s\n", Tool, o)
 	case "on":

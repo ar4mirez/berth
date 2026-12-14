@@ -63,6 +63,10 @@ func (a *App) Handback(ctx context.Context, o string) error {
 	if err := a.needOwnedOrg(o); err != nil { // again, under the lock
 		return err
 	}
+	// ccenv has no such mode: it would start the org with every credential store.
+	if err := a.refuseMediated(o, "ccenv would give its container every credential"); err != nil {
+		return err
+	}
 	if err := a.setManager(o, "ccenv"); err != nil {
 		return err
 	}

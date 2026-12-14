@@ -45,6 +45,9 @@ func appleRun(env, org map[string]string, envFile string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(s.Tmpfs) > 0 {
+		return nil, fmt.Errorf("an org with mediated credentials needs Docker or Podman: Apple's container isn't supported")
+	}
 	// CPUS can be a fraction for Docker (0.5); a VM has whole ones.
 	cpus := "4"
 	if f, err := strconv.ParseFloat(s.CPUs, 64); err == nil && f > 0 {

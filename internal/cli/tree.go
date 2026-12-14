@@ -264,7 +264,7 @@ func layout(root *cobra.Command) {
 		{"ls", "ls"}, {"init", "create"}, {"info", "info"}, {"up", "up"}, {"down", "down"}, {"restart", "restart"},
 		{"destroy", "destroy"}, {"attach", "attach"}, {"shell", "shell"}, {"claude", "claude"}, {"run", "run"}, {"exec", "exec"},
 		{"logs", "logs"}, {"connect", "connect"}, {"rehydrate", "rehydrate"}, {"migrate", "migrate"}, {"use", "use"},
-		{"takeover", "takeover"}, {"handback", "handback"},
+		{"takeover", "takeover"}, {"handback", "handback"}, {"credentials", "credentials"},
 	} {
 		t.move(org, v[0], v[1])
 	}

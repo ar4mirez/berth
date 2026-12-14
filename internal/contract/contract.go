@@ -13,6 +13,11 @@ const (
 	Workspace = "/workspace"         // ${ORG_DIR}/workspace
 	ClaudeDir = "/home/node/.claude" // ${ORG_DIR}/claude, and CLAUDE_CONFIG_DIR (Dockerfile)
 	Config    = "/config"            // ${ORG_DIR}/config, read-only
+	// MediatedConfig is where ${ORG_DIR}/config is instead for an org whose credentials are
+	// mediated (compose.mediated.yml), read-only, its secrets folder covered by an empty tmpfs
+	// (MediatedSecrets). The entrypoint links Config to it.
+	MediatedConfig  = "/run/berth-config"
+	MediatedSecrets = MediatedConfig + "/secrets"
 )
 
 // Files the container reads from /config (the host writes them under <org>/config/).
@@ -40,6 +45,7 @@ const (
 	GitTransport     = "git-transport"                   // on PATH: `apply` (the default) and `show` (#103)
 	TmuxSession      = "main"                            // entrypoint.sh; attach and ttyd join it
 	EnvKeys          = "CCENV_ENV_KEYS"                  // org.env: custom vars the entrypoint snapshots for SSH
+	CredentialsVar   = "BERTH_CREDENTIALS"               //nolint:gosec // a variable's name: "mediated" or stored (org.env, compose.mediated.yml)
 	SSHPortInside    = "2222"                            // compose.yml: ${SSH_PORT}:2222
 	TTYDPortInside   = "7681"                            // compose.yml: ${TTYD_PORT}:7681
 )

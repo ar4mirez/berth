@@ -12,6 +12,9 @@ Inside the container, nothing changes for your sessions. The entrypoint exports 
 tmux, the browser terminal, Remote Control and SSH sessions see them as before. `berth claude` and `berth run` load
 them too.
 
+An org whose container may hold no credential at all has a third setting, [mediated
+credentials](api.md#mediated-credentials): the values stay on the host and the container is given none of them.
+
 ## Migrating an org
 
 ```bash

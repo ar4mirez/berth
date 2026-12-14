@@ -15,7 +15,7 @@ scaffold a new org (berth's own: MANAGER=berth)
 Docs: https://ar4mirez.github.io/berth/reference/commands/berth_org_create/
 
 ```
-berth org create <org> [--name N --email E] [--profile FILE] [flags]
+berth org create <org> [--name N --email E] [--profile FILE] [--credentials mediated] [flags]
 ```
 
 ### Examples

@@ -68,7 +68,7 @@ var (
 )
 
 // mountWrite changes a setting an org's container takes at its start (its socket mounts, its
-// pinned tools): nothing restarts, and the change waits for one.
+// pinned tools, its credentials mode): nothing restarts, and the change waits for one.
 var mountWrite = Op{Access: Write, Note: "applies at the org's next up or restart, which it doesn't do"}
 
 // Catalog is every top-level command, by name.
@@ -156,6 +156,9 @@ var Catalog = map[string]Op{
 		"logs":  events(Op{Access: Read}), // a stream with --follow: one event per line
 		"start": write, "stop": write,
 	}},
+	// Credentials mode (berth-only): showing it reads; setting it is saved, and the container gets it
+	// at its next up or restart.
+	"credentials": {Access: BySub, Subs: map[string]Op{"": readJSON, "<mode>": mountWrite}},
 	// Placement proofs (#216): the public keys; reading them may make the first key.
 	"placement": {Access: BySub, Subs: map[string]Op{"": readJSON, "keys": readJSON}},
 	// Pinned tools (#216): the list is saved; the org installs them at its next up or restart.
@@ -233,7 +236,8 @@ var groups = map[string]map[string]string{
 	"org": {"ls": "ls", "create": "init", "info": "info", "up": "up", "down": "down", "restart": "restart",
 		"attach": "attach", "shell": "shell", "logs": "logs", "claude": "claude", "run": "run", "exec": "exec", "whoami": "whoami",
 		"rehydrate": "rehydrate", "migrate": "migrate", "password": "password", "remote": "remote",
-		"takeover": "takeover", "handback": "handback", "connect": "connect", "destroy": "destroy"},
+		"takeover": "takeover", "handback": "handback", "connect": "connect", "destroy": "destroy",
+		"credentials": "credentials"},
 	"account": {"signin": "auth", "token": "token", "login": "login", "logout": "logout", "gh": "gh-login", "whoami": "whoami"},
 	"system":  {"install": "install", "upgrade": "upgrade", "pull": "pull", "build": "build", "completion": "completion", "parity-check": "parity-check", "service": "service"},
 }

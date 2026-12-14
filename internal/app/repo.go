@@ -203,6 +203,12 @@ func (a *App) repoAdd(ctx context.Context, o, f string, args []string) error {
 		return nil
 	}
 	if a.cloneIn(ctx, o, branch, url, dir) != nil {
+		// The registration stays: the container holds no git credential, and what clones for it
+		// outside berth's transports needs the folder registered, or the sweep takes it.
+		if ops.Mediated(a, o) {
+			sayf(a.Stdout, "Not cloned: %s holds no git credential (its credentials are mediated). /workspace/%s stays registered.\n", o, dir)
+			return nil
+		}
 		if existing == "" {
 			// grep -v "^$dir " "$f" > "$tmp"; cat "$tmp" > "$f": dir is a regexp here (a '.' matches
 			// any character). When nothing is left, grep exits 1 and set -e ends the command.
@@ -400,6 +406,9 @@ func (a *App) repoNew(ctx context.Context, o, f string, entries []repopolicy.Ent
 			return fmt.Errorf("GitHub refused to create %s (name taken, or no permission in that org?)", name)
 		}
 	} else {
+		if err := a.refuseMediated(o, "it has no gh login, and this machine's gh isn't signed in"); err != nil {
+			return err
+		}
 		if err := a.needUp(ctx, o); err != nil {
 			return err
 		}
