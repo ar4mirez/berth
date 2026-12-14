@@ -25,6 +25,7 @@ var tokenShapes = map[string]struct{ name, value, kind string }{
 	"OpenAI key":              {"K", "sk-" + "FixtureFixtureFixtureFixture00", KindOpenAIKey},
 	"AWS key id":              {"AWS_ACCESS_KEY_ID", "AKIA" + "ABCDEFGHIJKLMNOP", KindOtherCredential},
 	"OpenRouter":              {"K", "sk-" + "or-v1-fixturefixturefixture00", KindOtherCredential},
+	"an age identity":         {"K", "AGE-SECRET-" + "KEY-1" + strings.Repeat("QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L", 2)[:58], KindOtherCredential},
 	"Slack":                   {"K", "xox" + "b-000000000000-fixturefixture", KindOtherCredential},
 	"a JSON web token":        {"K", "eyJ" + "hbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2lnbmF0dXJl", KindOtherCredential},
 	"a URL with a password":   {"DATABASE_URL", "postgres://app:hunter2@db.example.com:5432/app", KindOtherCredential},

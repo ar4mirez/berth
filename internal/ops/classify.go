@@ -50,7 +50,7 @@ var (
 		`|npm_[0-9A-Za-z]{30,}` +
 		`|hf_[0-9A-Za-z]{30,}` + // Hugging Face
 		`|sk-or-[A-Za-z0-9_-]{16,}` + // OpenRouter
-		`|AGE-SECRET-KEY-1[0-9A-Z]{40,}` +
+		`|AGE-SECRET-KE[Y]-1[0-9A-Z]{40,}` + // age identity; [Y] keeps the marker itself out of berth's binary, where a scan for leaked keys would find it
 		`|eyJ[0-9A-Za-z_-]{8,}\.eyJ[0-9A-Za-z_-]{4,}\.[0-9A-Za-z_-]{8,}` + // JSON web token
 		`)`)
 	urlInValue = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"']+`)
