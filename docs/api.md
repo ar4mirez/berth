@@ -287,6 +287,11 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
 - **It applies at the org's next up or restart,** which setting it doesn't do. Until then `pending` is `true`
   ([`berth.credentials/v1`](json.md#berthcredentialsv1-org-credentials-org)). The host needs a berth that has this
   mode: the container comes from that berth's image.
+- **It needs an image built from this release or later.** An older published image (reachable only by overriding the
+  image, with `BERTH_PUBLISHED_IMAGE`) still gets no credential mount or variable, but its entrypoint doesn't link
+  `/config`, so the org's config folder isn't read: with no `repos.txt` the workspace sweep moves every workspace
+  folder to quarantine, and `firewall.txt`, `authorized_keys`, pinned tools and the setup script are ignored. Don't
+  use such an image with a mediated org.
 - **No credential store is mounted:** not Claude's config folder (`/home/node/.claude`), `/home/node/.config`, the
   git key (`/opt/claude-secrets/ssh`), sshd's host keys (`/etc/ssh/keys`) or the secrets folder. The workspace,
   `.mise`, quarantine and socket mounts are as before. The org's config folder (`repos.txt`, `firewall.txt`,

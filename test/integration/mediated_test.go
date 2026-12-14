@@ -23,9 +23,10 @@ import (
 )
 
 // TestEngineLifecycleMediated: an org with mediated credentials on this machine's engine, on berth's
-// real image: it starts without any credential store, everything it runs comes up, a socket mount
-// works, and `inspect` finds no credential mount and no credential variable. Through the Engine API
-// (Docker) and through compose.
+// real image, built here from this commit's image/ (the published image other tests pull predates
+// mediated mode's entrypoint handling): it starts without any credential store, everything it runs
+// comes up, a socket mount works, and `inspect` finds no credential mount and no credential
+// variable. Through the Engine API (Docker) and through compose.
 func TestEngineLifecycleMediated(t *testing.T) {
 	bin := os.Getenv("BERTH_BIN")
 	if bin == "" {
@@ -40,7 +41,7 @@ func TestEngineLifecycleMediated(t *testing.T) {
 	mustDo(t, err)
 	state := filepath.Join(home, "state")
 	env := append(os.Environ(), "XDG_CONFIG_HOME="+filepath.Join(home, "cfg"),
-		"BERTH_SPELLINGS=ccenv", "BERTH_HOME="+state, "BERTH_PUBLISHED_IMAGE="+publishedImage)
+		"BERTH_SPELLINGS=ccenv", "BERTH_HOME="+state, "BERTH_PUBLISHED_IMAGE=none")
 	if engine != "podman" {
 		env = append(env, "HOME="+home)
 	}
@@ -74,10 +75,13 @@ func TestEngineLifecycleMediated(t *testing.T) {
 			_ = exec.Command("podman", "unshare", "rm", "-rf", home).Run()
 		}
 		_ = os.RemoveAll(home)
+		// Later tests find berth's tag missing, as they did before, and pull the published image.
+		_, _ = eng("rmi", "-f", tag)
 	})
-	if engine == "docker" {
-		_, _ = eng("rmi", "-f", tag) // the stub image earlier tests leave under berth's tag
-	}
+	// Whatever is under berth's tag (a stub, or the published image an earlier test pulled) is
+	// not this commit's image: build that one.
+	_, _ = eng("rmi", "-f", tag)
+	must("build")
 
 	// A socket of this user's, in a directory of its own.
 	dir, err := os.MkdirTemp("", "bm")
