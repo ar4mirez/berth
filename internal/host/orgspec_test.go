@@ -7,8 +7,9 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/ar4mirez/berth"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/ar4mirez/berth"
 )
 
 // TestNewOrgSpec: compose.yml for one org, with variables looked up as compose does (the process's
