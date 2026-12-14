@@ -4476,7 +4476,7 @@
     },
     "/v1/orgs/{org}/inspect": {
       "get": {
-        "description": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "description": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: every org has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
         "operationId": "org_inspect",
         "parameters": [
           {
@@ -4660,7 +4660,7 @@
           }
         },
         "summary": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags",
-        "x-berth-about": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "x-berth-about": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: every org has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
         "x-berth-access": "read",
         "x-berth-operation": ""
       }
