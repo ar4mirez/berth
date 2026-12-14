@@ -80,6 +80,7 @@ from it; a field that may be `null` says so.
 | `berth.package-presets/v1` | `pkg presets <org>` | [`package-presets.v1.json`](schemas/package-presets.v1.json) |
 | `berth.mounts/v1` | `mount ls <org>` | [`mounts.v1.json`](schemas/mounts.v1.json) |
 | `berth.mount/v1` | `PUT /v1/orgs/{org}/mounts/{name}` | [`mount.v1.json`](schemas/mount.v1.json) |
+| `berth.inspect/v1` | `GET /v1/orgs/{org}/inspect` (the API, not a command) | [`inspect.v1.json`](schemas/inspect.v1.json) |
 | `berth.tools/v1` | `tool ls <org>` | [`tools.v1.json`](schemas/tools.v1.json) |
 | `berth.placement-keys/v1` | `placement keys` | [`placement-keys.v1.json`](schemas/placement-keys.v1.json) |
 | `berth.processes/v1` | `proc ls <org>` | [`processes.v1.json`](schemas/processes.v1.json) |
@@ -497,6 +498,63 @@ One socket mount, as it was set: the fields of a `mounts[]` entry, with `schema`
 ```json
 { "schema": "berth.mount/v1", "org": "acme", "name": "agent", "source": "/run/agent/agent.sock", "target": "/run/berth-mounts/agent/agent.sock", "mode": "rw", "applied": false }
 ```
+
+## `berth.inspect/v1`: `GET /v1/orgs/{org}/inspect`
+
+What a running org's container holds in its environment, by name and kind of value, and every mount
+([the API](api.md#what-a-container-holds)). It never has a value.
+
+```json
+{
+  "schema": "berth.inspect/v1",
+  "org": "acme",
+  "state": "running",
+  "inspected": true,
+  "reason": "",
+  "sources": [
+    { "name": "image", "status": "inspected", "reason": "" },
+    { "name": "compose", "status": "inspected", "reason": "" },
+    { "name": "org", "status": "inspected", "reason": "" },
+    { "name": "processes", "status": "inspected", "reason": "" }
+  ],
+  "environment": [
+    { "name": "API_TOKEN", "source": "processes", "process": "worker", "kind": "generic-high-entropy-secret" },
+    { "name": "GH_TOKEN", "source": "org", "process": "", "kind": "github-token" },
+    { "name": "PATH", "source": "image", "process": "", "kind": "none" }
+  ],
+  "mounts": [
+    { "kind": "bind", "target": "/home/node/.claude", "read_only": false, "flags": ["credentials"] },
+    { "kind": "bind", "target": "/workspace", "read_only": false, "flags": [] }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `running`, `stopped`, or `unknown` when the engine didn't say |
+| `inspected` | `true` only for a running container whose configuration was read. When `false`, the lists are empty, every source is `unknown`, and `reason` says why: nothing here says the org is clean |
+| `sources[]` | where variables come from: `image`, `compose`, `org` (`org.env` and the variables kept as files) and `processes` (the supervised processes' own). `status` is `inspected`, or `unknown` with a `reason` when berth couldn't see all of it |
+| `environment[].source` | one of those, or `container` for a variable set in the container's configuration that none of them accounts for |
+| `environment[].process` | the supervised process that has it, for `processes`; else `""` |
+| `environment[].kind` | what the value looks like (below) |
+| `mounts[].kind` | `bind`, `volume`, `socket`, `tmpfs`, or another the engine names |
+| `mounts[].flags` | `daemon-socket`, `credentials`, `host-root` ([what each is](api.md#what-a-container-holds)) |
+
+A variable appears once for each source that has it, so a name can be listed twice with different kinds: one kept
+as a file and in the container's configuration too, say. A consumer should judge every entry, and take no
+`unknown`, in `kind` or in a source's `status`, for a pass.
+
+| `kind` | A value that |
+|---|---|
+| `none` | isn't recognised as a secret, an empty one included. It is not a promise: a short password looks like any word |
+| `github-token` | holds a GitHub token (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`) |
+| `github-app-key` | is a PEM private key, in a variable named for a GitHub app (`GITHUB_APP_…`, `GH_APP_…`) |
+| `private-key-pem` | is any other PEM private key |
+| `anthropic-key` | holds an Anthropic API key or a Claude token (`sk-ant-`) |
+| `openai-key` | holds an OpenAI key (`sk-`, `sk-proj-`, `sk-svcacct-`, `sk-admin-`) |
+| `other` | holds a credential of another known shape (AWS, Google, Slack, Stripe, GitLab, npm, Hugging Face, OpenRouter, age, a JSON web token), or a URL that carries a password, or a random-looking user name, path segment or query parameter (a webhook) |
+| `generic-high-entropy-secret` | has a long random-looking word: 20 characters or more of mixed kinds, 32 hex digits or more, or a UUID. A commit hash or an id reads as one too |
+| `unknown` | couldn't be read |
 
 ## `berth.tools/v1`: `tool ls <org>`
 

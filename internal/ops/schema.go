@@ -42,6 +42,7 @@ var Documents = []Document{
 	{"berth.package-presets/v1", "pkg <org> presets", PackagePresetsDoc{}},
 	{"berth.mounts/v1", "mount <org>", Mounts{}},
 	{"berth.mount/v1", "mount <org> add", MountDoc{}},
+	{"berth.inspect/v1", "GET /v1/orgs/{org}/inspect", Inspect{}},
 	{"berth.tools/v1", "tool <org>", Tools{}},
 	{"berth.placement-keys/v1", "placement keys", PlacementKeys{}},
 	{"berth.processes/v1", "proc <org>", Processes{}},
@@ -74,7 +75,7 @@ func (d Document) Schema() ([]byte, error) {
 		"$schema":     "https://json-schema.org/draft/2020-12/schema",
 		"$id":         SchemaBase + SchemaFile(d.Name),
 		"title":       d.Name,
-		"description": "berth " + d.From + " --output json",
+		"description": d.description(),
 	}
 	for k, v := range s {
 		out[k] = v
@@ -87,6 +88,14 @@ func (d Document) Schema() ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// description is what prints d: a command, or an endpoint of the API that no command has.
+func (d Document) description() string {
+	if strings.HasPrefix(d.From, "GET ") {
+		return d.From + " (the API, not a command)"
+	}
+	return "berth " + d.From + " --output json"
 }
 
 // fields are a struct's JSON fields, embedded structs flattened, `json:"-"` left out.

@@ -4474,6 +4474,197 @@
         "x-berth-operation": "fw test"
       }
     },
+    "/v1/orgs/{org}/inspect": {
+      "get": {
+        "description": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "operationId": "org_inspect",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "environment": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "process": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "source",
+                          "process",
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "inspected": {
+                      "type": "boolean"
+                    },
+                    "mounts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "flags": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "read_only": {
+                            "type": "boolean"
+                          },
+                          "target": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "target",
+                          "read_only",
+                          "flags"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "org": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "schema": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "status",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "org",
+                    "state",
+                    "inspected",
+                    "reason",
+                    "sources",
+                    "environment",
+                    "mounts"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags",
+        "x-berth-about": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "x-berth-access": "read",
+        "x-berth-operation": ""
+      }
+    },
     "/v1/orgs/{org}/logout": {
       "post": {
         "description": "Sign an org out of Remote Control. With all, its Claude token is removed too, which restarts a running org. Signing in again needs a terminal. Restarts or stops the org's container, which stops the work running in it: needs the server started with --allow-restarts, and `confirm` set to the org's name.",

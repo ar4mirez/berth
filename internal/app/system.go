@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"io"
+	"io/fs"
 	"path"
 	"time"
 
 	"github.com/ar4mirez/berth/internal/assets"
+	"github.com/ar4mirez/berth/internal/host"
 	"github.com/ar4mirez/berth/internal/ops"
 )
 
@@ -22,6 +25,14 @@ func (a *App) Capture(ctx context.Context, quiet bool, args ...string) (string, 
 func (a *App) CaptureRaw(ctx context.Context, quiet bool, args ...string) (string, error) {
 	return a.captureRaw(ctx, quiet, args...)
 }
+
+// Stream runs a command with its stdout going to w and its stderr dropped.
+func (a *App) Stream(ctx context.Context, w io.Writer, args ...string) error {
+	return a.Host.Exec.Run(ctx, host.Cmd{Args: args, Stdout: w, Stderr: io.Discard})
+}
+
+// Stat is a file's or directory's on the org's host.
+func (a *App) Stat(p string) (fs.FileInfo, error) { return a.Host.FS.Stat(p) }
 
 // Succeeds runs a command for its exit status.
 func (a *App) Succeeds(ctx context.Context, quiet bool, args ...string) bool {

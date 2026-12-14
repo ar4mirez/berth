@@ -52,6 +52,52 @@ type OrgStatus struct {
 	TTYDRaw string `json:"-"`
 }
 
+// Inspect is GET /v1/orgs/{org}/inspect (berth.inspect/v1): the kinds of value in a running org's
+// container, and what is mounted in it. It never has a value.
+type Inspect struct {
+	Schema string `json:"schema"` // "berth.inspect/v1"
+	Org    string `json:"org"`
+	// State is "running", "stopped", or "unknown" when the engine didn't say.
+	State string `json:"state"`
+	// Inspected is true only for a running container whose configuration was read. When false,
+	// nothing else in the document says anything about the org, and Reason says why.
+	Inspected bool   `json:"inspected"`
+	Reason    string `json:"reason"`
+	// Sources are where variables come from, and whether berth could see all of each.
+	Sources     []InspectSource `json:"sources"`
+	Environment []InspectVar    `json:"environment"`
+	Mounts      []InspectMount  `json:"mounts"`
+}
+
+// InspectSource is image, compose, org or processes, and "inspected" or "unknown".
+type InspectSource struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	// Reason is why it is unknown ("" when it was inspected).
+	Reason string `json:"reason"`
+}
+
+// InspectVar is one environment variable, by name.
+type InspectVar struct {
+	Name string `json:"name"`
+	// Source is image, compose, org, processes, or container.
+	Source string `json:"source"`
+	// Process is the supervised process that has it, for the processes source.
+	Process string `json:"process"`
+	// Kind is what its value looks like (classify.go's kinds).
+	Kind string `json:"kind"`
+}
+
+// InspectMount is one mount of the container.
+type InspectMount struct {
+	// Kind is bind, volume, socket, tmpfs, or another the engine names.
+	Kind     string `json:"kind"`
+	Target   string `json:"target"`
+	ReadOnly bool   `json:"read_only"`
+	// Flags are daemon-socket, credentials and host-root.
+	Flags []string `json:"flags"`
+}
+
 // Env is `berth env <org> ls --output json`: the custom variables' names, never their values.
 type Env struct {
 	Schema string   `json:"schema"` // "berth.env/v1"

@@ -128,6 +128,10 @@ func TestDocumentsValidate(t *testing.T) {
 	mount := Mount{Name: "agent", Source: "/run/agent/agent.sock", Target: "/run/berth-mounts/agent/agent.sock", Mode: "rw", Applied: true}
 	samples := []any{g, Image{Schema: "berth.image/v1", Tag: "berth/claude-env:0123456789ab"}, doc,
 		Mounts{Schema: "berth.mounts/v1", Org: "acme", Mounts: []Mount{mount}, Pending: false},
+		Inspect{Schema: "berth.inspect/v1", Org: "acme", State: "running", Inspected: true,
+			Sources:     []InspectSource{{Name: InspectOrg, Status: StatusInspected}},
+			Environment: []InspectVar{{Name: "GH_TOKEN", Source: InspectOrg, Kind: KindGitHubToken}},
+			Mounts:      []InspectMount{{Kind: "bind", Target: "/workspace", Flags: []string{}}}},
 		MountDoc{Schema: "berth.mount/v1", Org: "acme", Name: mount.Name, Source: mount.Source, Target: mount.Target, Mode: "rw"},
 		Processes{Schema: "berth.processes/v1", Org: "acme", Processes: []ProcessInfo{proc}}, procDoc,
 		PlacementKeys{Schema: "berth.placement-keys/v1", Keys: []placement.PublicKey{{ID: "0123456789abcdef", Alg: "Ed25519", PublicKey: "MCowBQYDK2VwAyEA", NotAfter: "2026-12-04T18:15:00Z"}}},
