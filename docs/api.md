@@ -295,8 +295,8 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
 - **No credential store is mounted:** not Claude's config folder (`/home/node/.claude`), `/home/node/.config`, the
   git key (`/opt/claude-secrets/ssh`), sshd's host keys (`/etc/ssh/keys`) or the secrets folder. The workspace,
   `.mise`, quarantine and socket mounts are as before. The org's config folder (`repos.txt`, `firewall.txt`,
-  `authorized_keys`, pinned tools, setup script) is mounted read-only at `/run/berth-config`, with an empty read-only
-  tmpfs over its `secrets/`, and `/config` in the container is a link to it.
+  `authorized_keys`, pinned tools, setup script) is mounted read-only at `/run/berth-config`, with an empty folder
+  (`empty` in the org's folder) mounted read-only over its `secrets/`, and `/config` in the container is a link to it.
 - **No credential variable is given.** berth gives the container a copy of `org.env` and of the variable
   [files](secrets.md) without: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN` and the
   GitHub Enterprise ones; any name with `API_KEY`, `APIKEY`, `SECRET`, `PASSWORD` or `PASSWD` as a word in it; and any

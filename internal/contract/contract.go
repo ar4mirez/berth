@@ -14,7 +14,7 @@ const (
 	ClaudeDir = "/home/node/.claude" // ${ORG_DIR}/claude, and CLAUDE_CONFIG_DIR (Dockerfile)
 	Config    = "/config"            // ${ORG_DIR}/config, read-only
 	// MediatedConfig is where ${ORG_DIR}/config is instead for an org whose credentials are
-	// mediated (compose.mediated.yml), read-only, its secrets folder covered by an empty tmpfs
+	// mediated (compose.mediated.yml), read-only, its secrets folder covered by an empty folder
 	// (MediatedSecrets). The entrypoint links Config to it.
 	MediatedConfig  = "/run/berth-config"
 	MediatedSecrets = MediatedConfig + "/secrets"

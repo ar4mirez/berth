@@ -115,12 +115,15 @@ func (a *App) mediatedEnvFile(o string, up bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The tmpfs that covers it needs the folder: the config folder is mounted read-only.
+	// The empty folder that covers it needs the folder: the config folder is mounted read-only.
 	secrets := path.Join(a.Orgs.Dir, o, "config", "secrets")
 	if !a.isDir(secrets) {
 		if err := a.Host.FS.MkdirAll(secrets, 0o700); err != nil {
 			return "", err
 		}
+	}
+	if err := a.Host.FS.MkdirAll(path.Join(a.Orgs.Dir, o, "empty"), 0o555); err != nil {
+		return "", err
 	}
 	if err := a.Host.FS.MkdirAll(path.Dir(file), 0o755); err != nil {
 		return "", err

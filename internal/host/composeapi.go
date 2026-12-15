@@ -307,13 +307,6 @@ func (s OrgSpec) createBody(orgEnv [][2]string, file string) (map[string]any, er
 	if s.UsernsMode != "" {
 		host["UsernsMode"] = s.UsernsMode
 	}
-	if len(s.Tmpfs) > 0 {
-		var mounts []map[string]any
-		for _, t := range s.Tmpfs {
-			mounts = append(mounts, map[string]any{"Type": "tmpfs", "Target": t, "ReadOnly": true})
-		}
-		host["Mounts"] = mounts
-	}
 	body := map[string]any{
 		"Image": s.Image, "Hostname": s.Hostname, "Env": env, "Labels": s.labels(file), "ExposedPorts": exposed,
 		"HostConfig": host,

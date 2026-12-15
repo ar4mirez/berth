@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/ar4mirez/berth/internal/contract"
 )
 
 // Apple's `container` (#95, #96): each container is its own lightweight VM, on Apple silicon.
@@ -45,7 +47,7 @@ func appleRun(env, org map[string]string, envFile string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(s.Tmpfs) > 0 {
+	if s.Env[contract.CredentialsVar] == "mediated" {
 		return nil, fmt.Errorf("an org with mediated credentials needs Docker or Podman: Apple's container isn't supported")
 	}
 	// CPUS can be a fraction for Docker (0.5); a VM has whole ones.

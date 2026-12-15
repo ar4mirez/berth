@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 
@@ -100,11 +101,12 @@ func TestOrgSpecMediated(t *testing.T) {
 	}
 	want := []MountSpec{
 		{Source: "/d/workspace", Target: "/workspace"}, {Source: "/d/mise", Target: "/home/node/.mise"},
-		{Source: "/d/config", Target: "/run/berth-config", ReadOnly: true}, {Source: "/d/quarantine", Target: "/quarantine"},
+		{Source: "/d/config", Target: "/run/berth-config", ReadOnly: true}, {Source: "/d/empty", Target: "/run/berth-config/secrets", ReadOnly: true},
+		{Source: "/d/quarantine", Target: "/quarantine"},
 		{Source: "/run/agent", Target: "/run/berth-mounts/agent"},
 	}
-	if !reflect.DeepEqual(s.Mounts, want) || !reflect.DeepEqual(s.Tmpfs, []string{"/run/berth-config/secrets"}) {
-		t.Errorf("mounts: %+v, tmpfs %v", s.Mounts, s.Tmpfs)
+	if !reflect.DeepEqual(s.Mounts, want) {
+		t.Errorf("mounts: %+v", s.Mounts)
 	}
 	body, err := s.createBody([][2]string{{"MODEL_URL", "http://localhost:8080"}, {"BERTH_CREDENTIALS", "stored"}}, "/s/berth/compose.mediated.yml")
 	if err != nil {
@@ -114,8 +116,8 @@ func TestOrgSpecMediated(t *testing.T) {
 	if got := body["Env"]; !reflect.DeepEqual(got, []string{"MODEL_URL=http://localhost:8080", "BERTH_CREDENTIALS=mediated", "ORG=acme", "HOST_UID=1000", "HOST_GID=1000"}) {
 		t.Errorf("Env: %v", got)
 	}
-	if got := body["HostConfig"].(map[string]any)["Mounts"]; !reflect.DeepEqual(got, []map[string]any{{"Type": "tmpfs", "Target": "/run/berth-config/secrets", "ReadOnly": true}}) {
-		t.Errorf("Mounts: %v", got)
+	if got := body["HostConfig"].(map[string]any)["Binds"]; !slices.Contains(got.([]string), "/d/empty:/run/berth-config/secrets:ro") {
+		t.Errorf("Binds: %v", got)
 	}
 	delete(env, "BERTH_ENV_FILE")
 	if _, err := NewOrgSpec(env, org, "/d/org.env"); err == nil {
@@ -157,8 +159,7 @@ func TestMediatedComposeDiffersOnlyInCredentials(t *testing.T) {
 	if len(vols) != len(svc["volumes"].([]any))-len(drop) {
 		t.Fatalf("compose.yml no longer has every credential mount: %v", svc["volumes"])
 	}
-	svc["volumes"] = append(vols, "${ORG_DIR}/config:/run/berth-config:ro",
-		map[string]any{"type": "tmpfs", "target": "/run/berth-config/secrets", "read_only": true})
+	svc["volumes"] = append(vols, "${ORG_DIR}/config:/run/berth-config:ro", "${ORG_DIR}/empty:/run/berth-config/secrets:ro")
 	got := parse("compose.mediated.yml")
 	gv := got["services"].(map[string]any)["claude"].(map[string]any)["volumes"].([]any)
 	sortVolumes := func(v []any) {

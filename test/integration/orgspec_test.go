@@ -147,13 +147,7 @@ func TestOrgSpecMatchesCompose(t *testing.T) {
 				check(fmt.Sprintf("port %d", i), fmt.Sprintf("%s:%s:%d", s.Ports[i].HostIP, s.Ports[i].Published, s.Ports[i].Target),
 					spec.Ports[i].HostIP+":"+spec.Ports[i].Host+":"+spec.Ports[i].Container)
 			}
-			check("number of mounts", len(s.Volumes), len(spec.Mounts)+len(spec.Tmpfs))
-			for i, target := range spec.Tmpfs {
-				if at := len(spec.Mounts) + i; at < len(s.Volumes) {
-					v := s.Volumes[at]
-					check("tmpfs "+target, fmt.Sprintf("%s %s ro=%v", v.Type, v.Target, v.ReadOnly), fmt.Sprintf("tmpfs %s ro=true", target))
-				}
-			}
+			check("number of mounts", len(s.Volumes), len(spec.Mounts))
 			for i := range min(len(s.Volumes), len(spec.Mounts)) {
 				v, m := s.Volumes[i], spec.Mounts[i]
 				check("mount "+m.Target, fmt.Sprintf("%s %s:%s ro=%v", v.Type, v.Source, v.Target, v.ReadOnly), fmt.Sprintf("bind %s:%s ro=%v", m.Source, m.Target, m.ReadOnly))

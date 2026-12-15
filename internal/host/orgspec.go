@@ -25,10 +25,7 @@ type OrgSpec struct {
 	Env     map[string]string
 	Ports   []PortSpec
 	Mounts  []MountSpec
-	// Tmpfs are read-only tmpfs mounts, by where they are in the container, each covering what a
-	// bind mount would show there (compose.mediated.yml's secrets folder).
-	Tmpfs  []string
-	CapAdd []string
+	CapAdd  []string
 	// Memory and CPUs are the limits as written (8g, 4 or 0.5).
 	Memory, CPUs string
 	// Restart is the restart policy; Init whether the engine adds its own init (tini is the
@@ -59,13 +56,13 @@ var orgMounts = []struct {
 }
 
 // mediatedMounts are compose.mediated.yml's binds: none of the credential stores, and the org's
-// config folder at contract.MediatedConfig.
+// config folder at contract.MediatedConfig, its secrets folder covered by an empty one.
 var mediatedMounts = []struct {
 	dir, target string
 	ro          bool
 }{
 	{"workspace", "/workspace", false}, {"mise", "/home/node/.mise", false},
-	{"config", contract.MediatedConfig, true}, {"quarantine", "/quarantine", false},
+	{"config", contract.MediatedConfig, true}, {"empty", contract.MediatedSecrets, true}, {"quarantine", "/quarantine", false},
 }
 
 // NewOrgSpec is compose.yml for one org, or compose.mediated.yml when env says the org's
@@ -113,7 +110,7 @@ func NewOrgSpec(env, org map[string]string, envFile string) (OrgSpec, error) {
 			return OrgSpec{}, fmt.Errorf("an org with mediated credentials needs BERTH_ENV_FILE")
 		}
 		s.EnvFile, s.Env[contract.CredentialsVar] = env["BERTH_ENV_FILE"], "mediated"
-		mounts, s.Tmpfs = mediatedMounts, []string{contract.MediatedSecrets}
+		mounts = mediatedMounts
 	}
 	for _, m := range mounts {
 		s.Mounts = append(s.Mounts, MountSpec{Source: dir + "/" + m.dir, Target: m.target, ReadOnly: m.ro})
