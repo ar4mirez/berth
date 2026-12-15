@@ -1,8 +1,16 @@
 package host
 
 import (
+	"fmt"
+	"io/fs"
 	"reflect"
+	"slices"
+	"sort"
 	"testing"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/ar4mirez/berth"
 )
 
 // TestNewOrgSpec: compose.yml for one org, with variables looked up as compose does (the process's
@@ -73,5 +81,93 @@ func TestOrgSpecSocketMounts(t *testing.T) {
 	l := s.labels(file)
 	if l["com.docker.compose.project.config_files"] != file || l["com.docker.compose.project.working_dir"] != "/s/berth" {
 		t.Errorf("labels: %v", l)
+	}
+}
+
+// TestOrgSpecMediated: compose.mediated.yml for an org whose credentials are mediated: the env file
+// berth made, the mode, none of the credential mounts, the config folder under /run with its secrets
+// folder covered, and the same socket mounts.
+func TestOrgSpecMediated(t *testing.T) {
+	env := map[string]string{"ORG": "acme", "ORG_DIR": "/d", "HOST_UID": "1000", "HOST_GID": "1000",
+		"BERTH_CREDENTIALS": "mediated", "BERTH_ENV_FILE": "/s/berth-orgs/acme/mediated.env",
+		"BERTH_SOCKET_MOUNTS": `[["/run/agent","/run/berth-mounts/agent"]]`}
+	org := map[string]string{"SSH_PORT": "1", "TTYD_PORT": "2"}
+	s, err := NewOrgSpec(env, org, "/d/org.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.EnvFile != "/s/berth-orgs/acme/mediated.env" || s.Env["BERTH_CREDENTIALS"] != "mediated" {
+		t.Errorf("env: %q %v", s.EnvFile, s.Env)
+	}
+	want := []MountSpec{
+		{Source: "/d/workspace", Target: "/workspace"}, {Source: "/d/mise", Target: "/home/node/.mise"},
+		{Source: "/d/config", Target: "/run/berth-config", ReadOnly: true}, {Source: "/d/empty", Target: "/run/berth-config/secrets", ReadOnly: true},
+		{Source: "/d/quarantine", Target: "/quarantine"},
+		{Source: "/run/agent", Target: "/run/berth-mounts/agent"},
+	}
+	if !reflect.DeepEqual(s.Mounts, want) {
+		t.Errorf("mounts: %+v", s.Mounts)
+	}
+	body, err := s.createBody([][2]string{{"MODEL_URL", "http://localhost:8080"}, {"BERTH_CREDENTIALS", "stored"}}, "/s/berth/compose.mediated.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// environment: wins over the env file's lines, as with compose.
+	if got := body["Env"]; !reflect.DeepEqual(got, []string{"MODEL_URL=http://localhost:8080", "BERTH_CREDENTIALS=mediated", "ORG=acme", "HOST_UID=1000", "HOST_GID=1000"}) {
+		t.Errorf("Env: %v", got)
+	}
+	if got := body["HostConfig"].(map[string]any)["Binds"]; !slices.Contains(got.([]string), "/d/empty:/run/berth-config/secrets:ro") {
+		t.Errorf("Binds: %v", got)
+	}
+	delete(env, "BERTH_ENV_FILE")
+	if _, err := NewOrgSpec(env, org, "/d/org.env"); err == nil {
+		t.Error("mediated without its env file was taken")
+	}
+}
+
+// TestMediatedComposeDiffersOnlyInCredentials: compose.mediated.yml, parsed, is compose.yml without
+// the credential stores. A change to compose.yml that it doesn't follow fails here.
+func TestMediatedComposeDiffersOnlyInCredentials(t *testing.T) {
+	parse := func(name string) map[string]any {
+		b, err := fs.ReadFile(berth.Assets, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := yaml.Unmarshal(b, &m); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return m
+	}
+	want := parse("compose.yml")
+	svc := want["services"].(map[string]any)["claude"].(map[string]any)
+	svc["env_file"] = "${BERTH_ENV_FILE:?BERTH_ENV_FILE not set}"
+	svc["environment"].(map[string]any)["BERTH_CREDENTIALS"] = "mediated"
+	drop := map[string]bool{
+		"${ORG_DIR}/claude:/home/node/.claude":      true,
+		"${ORG_DIR}/home-config:/home/node/.config": true,
+		"${ORG_DIR}/ssh:/opt/claude-secrets/ssh:ro": true,
+		"${ORG_DIR}/sshd:/etc/ssh/keys":             true,
+		"${ORG_DIR}/config:/config:ro":              true,
+	}
+	var vols []any
+	for _, v := range svc["volumes"].([]any) {
+		if !drop[v.(string)] {
+			vols = append(vols, v)
+		}
+	}
+	if len(vols) != len(svc["volumes"].([]any))-len(drop) {
+		t.Fatalf("compose.yml no longer has every credential mount: %v", svc["volumes"])
+	}
+	svc["volumes"] = append(vols, "${ORG_DIR}/config:/run/berth-config:ro", "${ORG_DIR}/empty:/run/berth-config/secrets:ro")
+	got := parse("compose.mediated.yml")
+	gv := got["services"].(map[string]any)["claude"].(map[string]any)["volumes"].([]any)
+	sortVolumes := func(v []any) {
+		sort.Slice(v, func(i, j int) bool { return fmt.Sprint(v[i]) < fmt.Sprint(v[j]) })
+	}
+	sortVolumes(gv)
+	sortVolumes(svc["volumes"].([]any))
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("compose.mediated.yml:\n%v\nwant:\n%v", got, want)
 	}
 }

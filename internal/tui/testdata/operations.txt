@@ -1,6 +1,6 @@
 berth
 
-Every operation (80)
+Every operation (82)
 
   OPERATION               NEEDS    WHAT IT DOES
 ▸ account logout          restart  Sign an org out of Remote Control
@@ -14,11 +14,11 @@ Every operation (80)
   backup schedule run     write    Run the nightly backup now, as the schedule would
   backup schedule status  read     The nightly backup schedule on this machine: a systemd timer or a
   backups_list            read     The backup files on this machine, newest first: org, when, size a
+  credentials             read     Whether an org's container gets its credential stores and variabl
+  credentials <mode>      write    Set an org's credentials mode: mediated gives its container no cr
   down                    restart  Stop an org: stops and removes its container
   env accept              admin    Take the secrets waiting inside a running org (typed there with b
   env ls                  read     The names of an org's custom environment variables
   env migrate             write    Move an org's secrets and custom variables out of org.env into fi
   env set                 admin    Set one of an org's custom variables, a secret included: its valu
-  env unset               restart  Remove one of an org's custom variables
-  env_pending             read     The secrets waiting inside a running org to be taken: what someon
 ↑↓ select · enter open · esc back · ? help · q quit

@@ -144,6 +144,16 @@ func (c *Client) MountRemove(ctx context.Context, org string, name string) (out 
 	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/mounts/"+url.PathEscape(name), nil, nil, &out)
 }
 
+// CredentialsShow is GET /v1/orgs/{org}/credentials: Whether an org's container gets its credential stores and variables (stored) or none of them (mediated), whether the running container still has the other, and the names of the variables kept from it.
+func (c *Client) CredentialsShow(ctx context.Context, org string) (out ops.Credentials, err error) {
+	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/credentials", nil, nil, &out)
+}
+
+// CredentialsSet is PUT /v1/orgs/{org}/credentials: Set an org's credentials mode: mediated gives its container no credential store and no credential variable; stored, the default, gives it them again.
+func (c *Client) CredentialsSet(ctx context.Context, org string, mode string) (out ops.Credentials, err error) {
+	return out, c.do(ctx, "PUT", "/v1/orgs/"+url.PathEscape(org)+"/credentials", nil, map[string]any{"mode": mode}, &out)
+}
+
 // PlacementKeys is GET /v1/placement/keys: The public keys (Ed25519) that verify the placement tokens berth gives supervised processes: the one signing, and older ones until their last token has expired.
 func (c *Client) PlacementKeys(ctx context.Context) (out ops.PlacementKeys, err error) {
 	return out, c.do(ctx, "GET", "/v1/placement/keys", nil, nil, &out)
@@ -200,8 +210,8 @@ func (c *Client) OrgDown(ctx context.Context, org string, confirm string) (out m
 }
 
 // OrgCreate is POST /v1/orgs: Create an org: its directory, keys and settings.
-func (c *Client) OrgCreate(ctx context.Context, org string, name string, email string) (out mcpsrv.Changed, err error) {
-	return out, c.do(ctx, "POST", "/v1/orgs", nil, map[string]any{"org": org, "name": name, "email": email}, &out)
+func (c *Client) OrgCreate(ctx context.Context, org string, name string, email string, credentials string) (out mcpsrv.Changed, err error) {
+	return out, c.do(ctx, "POST", "/v1/orgs", nil, map[string]any{"org": org, "name": name, "email": email, "credentials": credentials}, &out)
 }
 
 // OrgDestroy is DELETE /v1/orgs/{org}: Remove an org for good: its container, its workspace, Claude's config and history, its keys and secrets, and its backups here unless keep_backups.

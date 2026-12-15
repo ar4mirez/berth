@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -9,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/ar4mirez/berth/internal/assets"
+	"github.com/ar4mirez/berth/internal/contract"
 	"github.com/ar4mirez/berth/internal/host"
+	"github.com/ar4mirez/berth/internal/ops"
 )
 
 // composeAssets picks the compose.yml (and image) berth runs with:
@@ -100,7 +103,29 @@ func (a *App) compose(ctx context.Context, o string, args ...string) error {
 		repo, tag, _ := strings.Cut(img.tag, ":")
 		env = append(env, "CLAUDE_ENV_IMAGE="+repo, "IMAGE_TAG="+tag, "CLAUDE_ENV_IMAGE_DIR="+img.dir)
 	}
-	files := []string{"-f", set.Compose}
+	// compose.mediated.yml for an org with mediated credentials: an up takes only a mode that is one
+	// of the two; anything else only needs to find the container.
+	composeFile := set.Compose
+	up := len(args) > 0 && args[0] == "up"
+	mode, err := ops.CredentialsMode(a, o)
+	if err != nil && up {
+		return err
+	}
+	if mode == ops.CredentialsMediated {
+		if !own {
+			if up {
+				return errors.New("mediated credentials need berth's own compose files")
+			}
+		} else {
+			envFile, err := a.mediatedEnvFile(o, up)
+			if err != nil {
+				return err
+			}
+			composeFile = set.Mediated
+			env = append(env, contract.CredentialsVar+"="+ops.CredentialsMediated, "BERTH_ENV_FILE="+envFile)
+		}
+	}
+	files := []string{"-f", composeFile}
 	mounts, menv, err := a.socketMounts(ctx, o, len(args) > 0 && args[0] == "up")
 	if err != nil {
 		return err

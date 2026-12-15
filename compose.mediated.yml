@@ -1,0 +1,43 @@
+# compose.yml for an org whose credentials are mediated (`berth org credentials <org> mediated`,
+# docs/api.md#mediated-credentials): the same container without a credential store. There is no
+# mount of the Claude config folder, /home/node/.config, or the git and sshd key folders, the org's
+# config folder is at /run/berth-config with its secrets folder covered by an empty folder, and the environment comes
+# from BERTH_ENV_FILE, org.env without the variables that are credentials. ccenv has no such mode.
+# internal/host/orgspec_test.go keeps this file to those differences from compose.yml.
+name: claude-${ORG:?ORG not set}
+
+services:
+  claude:
+    image: ${CLAUDE_ENV_IMAGE:-claude-env}:${IMAGE_TAG:-latest}
+    build:
+      context: ${CLAUDE_ENV_IMAGE_DIR:-./image}
+      args:
+        USER_UID: ${HOST_UID:-1000}
+        USER_GID: ${HOST_GID:-1000}
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-}
+    container_name: claude-${ORG}
+    hostname: ${ORG}
+    restart: unless-stopped
+    init: false
+    userns_mode: ${BERTH_USERNS:-}
+    user: ${BERTH_USER:-}
+    cap_add: [NET_ADMIN, NET_RAW]
+    env_file: ${BERTH_ENV_FILE:?BERTH_ENV_FILE not set}
+    environment:
+      ORG: ${ORG}
+      HOST_UID: ${HOST_UID:-}
+      HOST_GID: ${HOST_GID:-}
+      BERTH_CREDENTIALS: mediated
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${SSH_PORT}:2222"
+      - "${BIND_ADDR:-127.0.0.1}:${TTYD_PORT}:7681"
+    volumes:
+      - ${ORG_DIR}/workspace:/workspace
+      - ${ORG_DIR}/mise:/home/node/.mise        # toolchains installed with mise persist
+      - ${ORG_DIR}/config:/run/berth-config:ro  # authorized_keys, firewall.txt, repos.txt (live-editable)
+      # Nothing kept in the org's secrets folder on the host is seen in the container. Not a tmpfs:
+      # Podman copies what a bind mount shows there into it (tmpcopyup).
+      - ${ORG_DIR}/empty:/run/berth-config/secrets:ro
+      - ${ORG_DIR}/quarantine:/quarantine
+    mem_limit: ${MEM_LIMIT:-8g}
+    cpus: ${CPUS:-4}

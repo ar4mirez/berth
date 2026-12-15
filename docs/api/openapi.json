@@ -2025,6 +2025,10 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "credentials": {
+                    "description": "mediated: the org's container gets no credential store and no credential variable, from its first start; stored is the default",
+                    "type": "string"
+                  },
                   "email": {
                     "description": "the email its git commits carry (the host's own git user.email when empty)",
                     "type": "string"
@@ -2442,6 +2446,262 @@
         "x-berth-about": "An org's connection sheet: its state, address and ports, the claude.ai/code link, and its git public key. Never the browser terminal's password.",
         "x-berth-access": "read",
         "x-berth-operation": "info"
+      }
+    },
+    "/v1/orgs/{org}/credentials": {
+      "get": {
+        "description": "Whether an org's container gets its credential stores and variables (stored) or none of them (mediated), whether the running container still has the other, and the names of the variables kept from it. Never a value.",
+        "operationId": "credentials_show",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "org": {
+                      "type": "string"
+                    },
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "schema": {
+                      "type": "string"
+                    },
+                    "withheld": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "org",
+                    "mode",
+                    "pending",
+                    "withheld"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "Whether an org's container gets its credential stores and variables (stored) or none of them (mediated), whether the running container still has the other, and the names of the variables kept from it",
+        "x-berth-about": "Whether an org's container gets its credential stores and variables (stored) or none of them (mediated), whether the running container still has the other, and the names of the variables kept from it. Never a value.",
+        "x-berth-access": "read",
+        "x-berth-operation": "credentials"
+      },
+      "put": {
+        "description": "Set an org's credentials mode: mediated gives its container no credential store and no credential variable; stored, the default, gives it them again. Saved for the org; it applies at the org's next up or restart, which this doesn't do. Changes the org: needs the server started with --allow-writes.",
+        "operationId": "credentials_set",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "description": "stored (the default): the container gets the org's credential stores and variables; mediated: it gets none of them",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "org": {
+                      "type": "string"
+                    },
+                    "pending": {
+                      "type": "boolean"
+                    },
+                    "schema": {
+                      "type": "string"
+                    },
+                    "withheld": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "org",
+                    "mode",
+                    "pending",
+                    "withheld"
+                  ],
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "description": "With Accept: text/event-stream: the operation's progress as berth.event/v1 events (start, step, output, then done or failed), then a `result` event with the document.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "This caller may not do this: read-only, a token without the scope, or a restart without `confirm`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "Set an org's credentials mode: mediated gives its container no credential store and no credential variable; stored, the default, gives it them again",
+        "x-berth-about": "Set an org's credentials mode: mediated gives its container no credential store and no credential variable; stored, the default, gives it them again. Saved for the org; it applies at the org's next up or restart, which this doesn't do.",
+        "x-berth-access": "write",
+        "x-berth-operation": "credentials \u003cmode\u003e"
       }
     },
     "/v1/orgs/{org}/down": {
@@ -4476,7 +4736,7 @@
     },
     "/v1/orgs/{org}/inspect": {
       "get": {
-        "description": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: every org has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "description": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: an org whose credentials are stored has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys; one with mediated credentials has none of them. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
         "operationId": "org_inspect",
         "parameters": [
           {
@@ -4660,7 +4920,7 @@
           }
         },
         "summary": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags",
-        "x-berth-about": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: every org has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+        "x-berth-about": "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: an org whose credentials are stored has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys; one with mediated credentials has none of them. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
         "x-berth-access": "read",
         "x-berth-operation": ""
       }

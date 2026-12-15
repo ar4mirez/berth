@@ -193,6 +193,10 @@ func (a *App) repoAdd(ctx context.Context, o, f string, args []string) error {
 	if !clone {
 		return nil
 	}
+	if ops.Mediated(a, o) {
+		sayf(a.Stdout, "Not cloned: %s's credentials are mediated, so its repos are registered without cloning them (as --no-clone does).\n", o)
+		return nil
+	}
 	if !a.running(ctx, o) {
 		sayf(a.Stdout, "(container stopped; it will be cloned by: %s repo sync %s)\n", Tool, o)
 		return nil
@@ -400,6 +404,9 @@ func (a *App) repoNew(ctx context.Context, o, f string, entries []repopolicy.Ent
 			return fmt.Errorf("GitHub refused to create %s (name taken, or no permission in that org?)", name)
 		}
 	} else {
+		if err := a.refuseMediated(o, "it has no gh login, and this machine's gh isn't signed in"); err != nil {
+			return err
+		}
 		if err := a.needUp(ctx, o); err != nil {
 			return err
 		}

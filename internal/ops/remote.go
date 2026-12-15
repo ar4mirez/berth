@@ -28,6 +28,9 @@ func GetRemoteStatus(ctx context.Context, s System, org string) (RemoteStatus, e
 	}
 	if !RemoteLoggedIn(ctx, s, org) {
 		st.State = "login-needed"
+		if Mediated(s, org) {
+			st.State = "off" // there is no login to make: the entrypoint doesn't start it
+		}
 		return st, nil
 	}
 	switch {

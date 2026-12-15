@@ -41,7 +41,8 @@ func (a *App) writeSecret(p, value string) error {
 // Init is `ccenv init <org> [--name N] [--email E]`. The org it creates is berth's (MANAGER=berth,
 // the first line of org.env); everything else is ccenv's scaffold, byte for byte. berth adds
 // `--profile <file>`: its firewall entries, model provider, variables and setup script are applied
-// to the new org (profile.go).
+// to the new org (profile.go); and `--credentials mediated`: the org starts without any credential
+// store (credentials.go).
 func (a *App) Init(ctx context.Context, args []string) error {
 	o := ""
 	if len(args) > 0 {
@@ -54,7 +55,7 @@ func (a *App) Init(ctx context.Context, args []string) error {
 	if _, err := a.Host.FS.Stat(path.Join(d, "org.env")); err == nil {
 		return fmt.Errorf("%s already exists", o)
 	}
-	var name, email, profileFile string
+	var name, email, profileFile, mode string
 	for len(args) > 0 {
 		switch args[0] {
 		case "--profile":
@@ -62,6 +63,11 @@ func (a *App) Init(ctx context.Context, args []string) error {
 				return errProfileFlag
 			}
 			profileFile, args = args[1], args[2:]
+		case "--credentials":
+			if len(args) < 2 || args[1] != ops.CredentialsStored && args[1] != ops.CredentialsMediated {
+				return ops.Usage("--credentials takes %s or %s", ops.CredentialsStored, ops.CredentialsMediated)
+			}
+			mode, args = args[1], args[2:]
 		case "--name", "--email":
 			if len(args) < 2 {
 				return errors.New("$2: unbound variable") // bash's set -u error for `name="$2"`
@@ -157,6 +163,11 @@ func (a *App) Init(ctx context.Context, args []string) error {
 	if err := a.Host.FS.Chmod(a.Orgs.EnvPath(o), 0o600); err != nil {
 		return err
 	}
+	if mode != "" {
+		if err := a.Orgs.Set(o, contract.CredentialsVar, mode); err != nil {
+			return err
+		}
+	}
 	if prof != nil {
 		if err := a.applyProfile(o, prof); err != nil {
 			return err
@@ -167,7 +178,16 @@ func (a *App) Init(ctx context.Context, args []string) error {
 	if a.HostName != "" {
 		at += "@" + a.HostName
 	}
-	sayf(a.Stdout, `Created %[1]s
+	mediated := mode == ops.CredentialsMediated
+	if mediated {
+		sayf(a.Stdout, `Created %[1]s (credentials mediated: its container gets no credential store or credential variable)
+
+Next:
+  1. Start:   %[2]s up %[3]s
+  2. Repos:   %[2]s repo add %[3]s <owner/repo>   (only registered repos are allowed)
+`, d, Tool, at)
+	} else {
+		sayf(a.Stdout, `Created %[1]s
 
 Next:
   1. Start:   %[2]s up %[5]s
@@ -175,9 +195,13 @@ Next:
   3. Sign in: %[2]s auth %[5]s   (private browser window, %[3]s's Claude account)
   4. Repos:   %[2]s repo add %[5]s <owner/repo>   (only registered repos are allowed)
 `, d, Tool, o, a.catFile(path.Join(d, "ssh", "id_ed25519.pub")), at)
+	}
 	if prof != nil {
 		sayf(a.Stdout, "\nFrom the profile (model provider: %s):\n", prof.Provider)
 		for _, k := range prof.Secrets {
+			if mediated && ops.CredentialVar(k, "") {
+				continue // env set would refuse it
+			}
 			sayf(a.Stdout, "  - Set %s:  %s env %s set %s\n", k, Tool, at, k)
 		}
 		if prof.Setup != "" {

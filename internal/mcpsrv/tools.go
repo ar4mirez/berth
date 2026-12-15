@@ -196,7 +196,7 @@ func (s *server) tools() {
 			}
 			return ops.ListRepos(ctx, b, o)
 		})
-	addQuery(s, "org_inspect", "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: every org has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
+	addQuery(s, "org_inspect", "What a running org's container holds: each environment variable by name with the kind of its value (a GitHub token, an Anthropic key, a private key, …), and every mount with its flags. Values are never returned. The credentials flag marks a mount target where credentials are conventionally kept, not proof that one is there: an org whose credentials are stored has /config, /home/node/.claude, /home/node/.config, /opt/claude-secrets/ssh and /etc/ssh/keys; one with mediated credentials has none of them. A stopped org is not inspected, and a source that couldn't be seen is marked unknown.",
 		func(ctx context.Context, c *call, in orgArg) (ops.Inspect, error) {
 			b, o, err := c.at(ctx, in.Org)
 			if err != nil {

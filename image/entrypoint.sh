@@ -11,6 +11,17 @@ as_node() { runuser -u node -- "$@"; }
 mkdir -p /etc/claude-env
 echo "$ORG" > /etc/claude-env/org
 
+# --- Mediated credentials (berth org credentials <org> mediated; compose.mediated.yml) ---
+# No credential store is mounted: the config folder is at /run/berth-config with its secrets folder
+# covered, and /config links to it. The marker is for what runs without the container's environment.
+if [ "${BERTH_CREDENTIALS:-}" = mediated ]; then
+  [ -e /config ] || ln -s /run/berth-config /config
+  : > /etc/claude-env/mediated
+  chmod 644 /etc/claude-env/mediated
+else
+  rm -f /etc/claude-env/mediated
+fi
+
 # --- Secrets kept as files (#37): exported here, so every session below inherits them ---
 . /usr/local/lib/claude-env/secrets-env.sh
 
@@ -22,7 +33,7 @@ echo "$ORG" > /etc/claude-env/org
 # --- Env snapshot for SSH sessions (they don't inherit container env) --------
 : > /etc/claude-env/env
 for v in ORG CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GH_TOKEN CLAUDE_CONFIG_DIR \
-         DISABLE_AUTOUPDATER LANG ANTHROPIC_MODEL REPO_POLICY ${CCENV_ENV_KEYS:-}; do   # + custom: berth env set <org>
+         DISABLE_AUTOUPDATER LANG ANTHROPIC_MODEL REPO_POLICY BERTH_CREDENTIALS ${CCENV_ENV_KEYS:-}; do   # + custom: berth env set <org>
   [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}" >> /etc/claude-env/env
 done
 chown root:node /etc/claude-env/env && chmod 640 /etc/claude-env/env
@@ -123,7 +134,8 @@ fi
   done ) &
 
 # --- ttyd (browser terminal); password comes from a secrets file, never env/logs ---
-( while true; do
+# With mediated credentials there is no password, so no browser terminal.
+[ "${BERTH_CREDENTIALS:-}" = mediated ] || ( while true; do
     if [ -s /config/secrets/ttyd_credential ]; then
       as_node ttyd -W -d 3 -p 7681 -c "$(cat /config/secrets/ttyd_credential)" -t titleFixed="claude:$ORG" \
         tmux new-session -A -s main -c /workspace >/dev/null 2>&1 || true
@@ -132,9 +144,10 @@ fi
   done ) &
 
 # --- Remote Control service: new sessions are started from claude.ai/code -------
-# Needs a full-scope login (`berth account login`); the inference-only token can't do it.
+# Needs a full-scope login (`berth account login`); the inference-only token can't do it. With mediated
+# credentials there is no login.
 RC_LOG="$CFG/remote-control.log"
-if [ "${REMOTE_CONTROL:-1}" = "1" ]; then
+if [ "${REMOTE_CONTROL:-1}" = "1" ] && [ "${BERTH_CREDENTIALS:-}" != mediated ]; then
   # Its own script, not a subshell of this one: it must outlive any command that fails (#7).
   CFG="$CFG" RC_LOG="$RC_LOG" /usr/local/bin/rc-supervisor.sh &
 fi

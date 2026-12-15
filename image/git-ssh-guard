@@ -40,6 +40,7 @@ if ! repo_allowed_canon "$canon"; then
     berth repo add $ORG ${canon#*/}"
 fi
 
+[ ! -e /etc/claude-env/mediated ] || deny "no git key for '$ORG': its credentials are mediated outside the container"
 [ -r "$KEY" ] || deny "no git key for '$ORG' (orgs/$ORG/ssh/id_ed25519)"
 args=(-F /dev/null -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes
       -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/opt/claude-secrets/known_hosts

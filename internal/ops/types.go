@@ -38,7 +38,8 @@ type OrgStatus struct {
 	// Ports are nil when org.env has no parseable value.
 	SSHPort  *int `json:"ssh_port"`
 	TTYDPort *int `json:"ttyd_port"`
-	// Token is true when a Claude token or API key is set (the value is never returned).
+	// Token is true when a Claude token or API key is set (the value is never returned); false for an
+	// org whose credentials are mediated, whose container gets none.
 	Token bool `json:"token"`
 	// Remote is Remote Control's state: "-" (down), "off", "login-needed", "on", "blocked-by-org",
 	// or "restarting".
@@ -231,7 +232,8 @@ type ClaudeAccount struct {
 type RemoteStatus struct {
 	Schema string `json:"schema"` // "berth.remote/v1"
 	Org    string `json:"org"`
-	// State is "login-needed", "on", "blocked-by-org" or "restarting".
+	// State is "login-needed", "on", "blocked-by-org" or "restarting", or "off" for an org whose
+	// credentials are mediated.
 	State string `json:"state"`
 	// URL is the org's claude.ai/code environment, when on ("" otherwise, or not yet logged).
 	URL string `json:"url"`

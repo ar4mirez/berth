@@ -94,6 +94,10 @@ func subOf(cmd string, args []string) string {
 			return "policy/"
 		}
 		return at(0)
+	case "credentials": // credentials <org> [mode], the org perhaps left out
+		if at(1) != "" || at(0) == app.CredentialsModes[0] || at(0) == app.CredentialsModes[1] {
+			return "<mode>"
+		}
 	case "service", "placement": // service <install|uninstall|status|logs>, placement keys
 		return at(0)
 	case "use": // use [<org>[@host] | --clear]

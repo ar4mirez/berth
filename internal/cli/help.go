@@ -50,7 +50,7 @@ var nounGroups = []struct {
 		{"attach", "attach"}, {"shell", "shell"}, {"logs", "logs"}, {"claude", "claude"}, {"run", "run"}, {"exec", "exec"},
 		{"whoami", "whoami"}, {"rehydrate", "rehydrate"}, {"migrate", "migrate"}, {"password", "password"},
 		{"remote", "remote"}, {"takeover", "takeover"}, {"handback", "handback"}, {"connect", "connect"},
-		{"destroy", "destroy"},
+		{"destroy", "destroy"}, {"credentials", "credentials"},
 	}},
 	{"account", "sign an org in and out: Claude, Remote Control, GitHub", [][2]string{
 		{"signin", "auth"}, {"token", "token"}, {"login", "login"}, {"logout", "logout"}, {"gh", "gh-login"}, {"whoami", "whoami"},
@@ -66,6 +66,7 @@ var examples = map[string][]string{
 	"ls":                 {"berth ls", "berth --output json ls"},
 	"init":               {`berth init acme --name "Ada Lovelace" --email ada@example.com`, "berth init acme@box1", "berth init acme --profile team-profile.yaml"},
 	"info":               {"berth info acme"},
+	"credentials":        {"berth credentials acme", "berth credentials acme mediated"},
 	"connect":            {"berth connect acme@box1", "berth connect acme"},
 	"up":                 {"berth up acme", "berth up acme@box1 --take-lease"},
 	"down":               {"berth down acme"},

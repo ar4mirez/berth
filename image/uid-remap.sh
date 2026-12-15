@@ -16,7 +16,11 @@ if [ -n "$_want_uid" ] && [ "$_want_uid" != "$_cur_uid" ]; then
 fi
 if [ "$(id -u node):$(id -g node)" != "$_cur_uid:$_cur_gid" ]; then
   # The image's own files under /home/node; the bind mounts (.claude, .mise, .config) are skipped.
-  find /home/node -xdev \( -path /home/node/.claude -o -path /home/node/.mise -o -path /home/node/.config \) -prune \
+  # With mediated credentials only .mise is one: the other two are the image's own.
+  _skip=( -path /home/node/.mise )
+  [ "${BERTH_CREDENTIALS:-}" = mediated ] || _skip+=( -o -path /home/node/.claude -o -path /home/node/.config )
+  find /home/node -xdev \( "${_skip[@]}" \) -prune \
     -o \( -uid "$_cur_uid" -o -gid "$_cur_gid" \) -exec chown -h node:node {} +
+  unset _skip
 fi
 unset _want_uid _want_gid _cur_uid _cur_gid
