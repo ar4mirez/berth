@@ -84,7 +84,8 @@ to any other resolver is refused too. A program sees a refused name as one that 
   GitHub's addresses: GitHub's own (`github.com`, `githubusercontent.com` and what is under them) are allowed, but
   `ghcr.io` (in `@docker`) or a `github.io` site has to be listed.
 - **Refused lookups** are logged in the container, readable by root only:
-  `docker exec claude-acme cat /var/log/berth/dns-refused.log` on the host.
+  `docker exec claude-acme /bin/cat /var/log/berth/dns-refused.log` on the host. Name the program by its full path
+  whenever you run one as root in an org's container: the image's `PATH` starts with folders the session writes to.
 - **A listed domain covers every name under it**, so those lookups reach that domain's nameservers, and can carry
   data to them.
 - With `berth fw off acme`, every name resolves.

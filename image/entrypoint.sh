@@ -1,9 +1,10 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Runs as root: firewall, identity, sshd/ttyd/tmux/remote-control; user-facing work runs as `node`.
 set -euo pipefail
+. /usr/local/lib/claude-env/root-path.sh   # before anything is looked up by name
 
 ORG="${ORG:?ORG must be set}"
-as_node() { runuser -u node -- "$@"; }
+as_node() { runuser -u node -- env PATH="$BERTH_SESSION_PATH" "$@"; }
 
 # --- node becomes the host user (HOST_UID/HOST_GID), before anything runs as node (#38) ---
 . /usr/local/lib/claude-env/uid-remap.sh
@@ -129,7 +130,8 @@ fi
 # writes no status.
 rm -f /run/berth/tools.status /run/berth/tools.txt
 [ ! -s /config/tools.txt ] || install -m 644 /config/tools.txt /run/berth/tools.txt
-( cd /home/node && as_node env BERTH_TOOLS_LIST=/run/berth/tools.txt /usr/local/bin/berth-tools ) > /run/berth/tools.log 2>&1 &
+# Its log is opened as node too: /run/berth is node's, and root would write through a link left there.
+( cd /home/node && as_node sh -c 'BERTH_TOOLS_LIST=/run/berth/tools.txt exec /usr/local/bin/berth-tools > /run/berth/tools.log 2>&1' ) &
 
 # --- sshd ---------------------------------------------------------------------
 mkdir -p /etc/ssh/keys

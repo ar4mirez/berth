@@ -173,6 +173,7 @@ func (Exec) Run(ctx context.Context, c host.Cmd) error {
 	if len(c.Args) == 0 {
 		return errors.New("exec: empty command")
 	}
+	c.Args = host.RootExec(c.Args)
 	cmd := exec.CommandContext(ctx, c.Args[0], c.Args[1:]...) // #nosec G204 -- argv, no shell
 	cmd.Env = append(os.Environ(), c.Env...)
 	cmd.Dir = c.Dir

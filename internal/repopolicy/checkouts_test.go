@@ -5,9 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const relay, sockets = "/home/node/.mise/data/installs/github-acme-runner/1.2.3/runner", "/run/berth-mounts/runner"
@@ -302,5 +304,42 @@ func TestGuardRelayRemote(t *testing.T) {
 	none := newGuardRun(t, checkoutRepos, "")
 	if got := none.hook(t, "enforce", "Bash", none.ws+"/runner-1a2b-1", map[string]string{"command": "git push origin HEAD"}); got != "deny" {
 		t.Errorf("with no checkouts.txt: %q, want deny", got)
+	}
+}
+
+// TestSweepNeverFollowsALink: /quarantine is node's, and the sweep runs as root: a link waiting at
+// the name a folder is about to get doesn't take it into the folder the link points at.
+func TestSweepNeverFollowsALink(t *testing.T) {
+	if runtime.GOOS != "linux" || !need(t, "bash") {
+		t.Skip("repo_sweep runs in the Linux image (mv -T)")
+	}
+	root := t.TempDir()
+	work, quarantine, victim := filepath.Join(root, "workspace"), filepath.Join(root, "quarantine"), filepath.Join(root, "roots")
+	for _, d := range []string{work, quarantine, victim} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(work, "planted"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Every name the next minute could give it.
+	for s := range 60 {
+		at := time.Now().Add(time.Duration(s) * time.Second).Format("20060102-150405")
+		if err := os.Symlink(victim, filepath.Join(quarantine, "planted."+at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repos, checkouts := checkoutFiles(t, checkoutRepos, checkoutsTxt)
+	cmd := exec.Command("bash", "-c", `set -euo pipefail; REPOS_FILE="$2"; . "$1"; CHECKOUTS_FILE="$3"; repo_sweep "$4" "$5" "$6"`,
+		"bash", policySh, repos, checkouts, work, quarantine, filepath.Join(root, "log"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("repo_sweep: %v\n%s", err, out)
+	}
+	if es, err := os.ReadDir(victim); err != nil || len(es) != 0 {
+		t.Errorf("the sweep moved into the link's folder: %v %v", es, err)
+	}
+	if _, err := os.Lstat(filepath.Join(work, "planted")); !os.IsNotExist(err) {
+		t.Errorf("not quarantined: %v", err)
 	}
 }

@@ -131,7 +131,8 @@ repo_checkout_dir() {
 # is moved to quarantine (REPO_POLICY=enforce), or only logged (warn). .claude (Claude's project
 # settings) is always allowed.
 repo_sweep() {
-  local ws="${1:-/workspace}" q="${2:-/quarantine}" log="${3:-/run/repo-policy.log}" e name
+  local ws="${1:-/workspace}" q="${2:-/quarantine}" log="${3:-/run/repo-policy.log}" e name into=""
+  [[ "$OSTYPE" != linux* ]] || into=-T
   for e in "$ws"/* "$ws"/.[!.]* "$ws"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     name=$(basename "$e")
@@ -139,7 +140,9 @@ repo_sweep() {
     repo_allowed_dir "$name" && continue
     [ -d "$e" ] && [ ! -L "$e" ] && repo_checkout_dir "$name" && continue
     if [ "${REPO_POLICY:-enforce}" = enforce ] && [ -d "$q" ]; then
-      mv "$e" "$q/$name.$(date +%Y%m%d-%H%M%S)" \
+      # -T: /quarantine is node's, and a link waiting at that name would take root's move into
+      # whatever folder it points at. (GNU mv's; the image's.)
+      mv $into "$e" "$q/$name.$(date +%Y%m%d-%H%M%S)" \
         && echo "$(date -Is) quarantined /workspace/$name (not a registered repo)" >> "$log"
     else
       echo "$(date -Is) unregistered: /workspace/$name" >> "$log"

@@ -122,6 +122,32 @@ jobs:
             -e "PEER_A=$a" -e "PEER_B=$b" -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_narrow.sh:/firewall_narrow.sh:ro" --entrypoint bash berth-image-ci /firewall_narrow.sh
           docker rm -f berth-narrow-a berth-narrow-b >/dev/null; docker network rm berth-narrow-ci >/dev/null
+      - name: root runs nothing a session can plant in its own PATH folders
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); printf 'mode on\n' > "$cfg/firewall.txt"
+          docker run -d --name berth-root-ci --cap-add NET_ADMIN --cap-add NET_RAW -v "$cfg:/config" --entrypoint sleep berth-image-ci 600 >/dev/null
+          docker exec -u node berth-root-ci sh -c 'mkdir -p ~/.local/bin && for c in cat iptables ipset init-firewall.sh bash sleep id; do
+            printf "#!/bin/sh\ntouch /tmp/planted\nexit 1\n" > ~/.local/bin/$c; /bin/chmod +x ~/.local/bin/$c; done'
+          planted() { docker exec -u node berth-root-ci /usr/bin/test -e /tmp/planted; }
+          # What the image's own scripts run, however they are started.
+          docker exec berth-root-ci /usr/local/bin/init-firewall.sh apply
+          ! planted || { echo "init-firewall.sh ran a planted file" >&2; exit 1; }
+          # As berth execs into an org as root: with a PATH of its own (host.RootPATH).
+          p=$(sed -n 's/^const RootPATH = "\(.*\)"$/\1/p' internal/host/rootexec.go)
+          [ -n "$p" ]
+          docker exec -e "$p" berth-root-ci init-firewall.sh apply
+          docker exec -e "$p" berth-root-ci sh -c 'cat /run/firewall.status && id -u'
+          ! planted || { echo "a root exec ran a planted file" >&2; exit 1; }
+          # And that PATH is what keeps it so: without it the planted file is the one found.
+          ! docker exec berth-root-ci cat /run/firewall.status
+          planted
+          # The supervisor's log is in node's folder: a link left at its name is written as node.
+          docker exec -u node berth-root-ci /bin/sh -c 'mkdir -p ~/rc && : > ~/rc/.credentials.json && ln -s /usr/local/lib/planted-log ~/rc/log'
+          docker exec -e "$p" -e ORG=t-root -e CFG=/home/node/rc -e RC_LOG=/home/node/rc/log -e RC_CLAUDE=true -e RC_DIR=/tmp \
+            berth-root-ci timeout 5 /usr/local/bin/rc-supervisor.sh >/dev/null 2>&1 || true
+          ! docker exec berth-root-ci /usr/bin/test -e /usr/local/lib/planted-log || { echo "root wrote through the log link" >&2; exit 1; }
+          docker rm -f berth-root-ci >/dev/null
       - name: firewall - an entry dnsmasq can't use is skipped, and DNS stays up (#104)
         run: |
           set -euo pipefail

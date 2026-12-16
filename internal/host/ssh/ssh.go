@@ -243,6 +243,7 @@ type execer struct {
 }
 
 func (e *execer) Run(ctx context.Context, c host.Cmd) error {
+	c.Args = host.RootExec(c.Args)
 	line, err := remoteCommand(c)
 	if err != nil {
 		return err
