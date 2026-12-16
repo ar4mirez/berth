@@ -663,7 +663,12 @@ func TestBerthAPIOverTCP(t *testing.T) {
 	}
 
 	// Scopes.
-	for scope, may := range map[string][4]bool{"read": {true, false, false, false}, "write": {true, true, false, false}, "restart": {true, true, true, false}, "admin": {true, true, true, true}} {
+	// In this order: the admin answers what the write token asked for.
+	for _, c := range []struct {
+		scope string
+		may   [4]bool
+	}{{"read", [4]bool{true}}, {"write", [4]bool{true, true}}, {"restart", [4]bool{true, true, true}}, {"admin", [4]bool{true, true, true, true}}} {
+		scope, may := c.scope, c.may
 		cl := as(tokens[scope])
 		info, err := cl.Info(ctx)
 		if err != nil || info.Writes != may[1] || info.Restarts != may[2] || info.Admin != may[3] {
