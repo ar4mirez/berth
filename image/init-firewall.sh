@@ -13,11 +13,16 @@ CONF=/config/firewall.txt
 STATUS=/run/firewall.status
 
 # Always allowed: GitHub, npm, and the model provider's endpoints (Anthropic's unless the file has a
-# `provider` line, which `berth org create --profile` writes).
+# `provider` line, which `berth org create --profile` writes). A name must be listed to resolve, so
+# GitHub is here by name as well as by its address ranges, fetched below.
 BASE="registry.npmjs.org
+github.com githubusercontent.com
 api.github.com raw.githubusercontent.com objects.githubusercontent.com codeload.github.com uploads.github.com"
+# sentry.io and statsig.com are not here: they take writes from anyone, with no account, and Claude
+# Code's error reporting is off in the image instead (managed-settings.json). GitHub and npm still
+# take writes from anyone who has an account of their own.
 ANTHROPIC="api.anthropic.com console.anthropic.com statsig.anthropic.com mcp-proxy.anthropic.com
-claude.ai platform.claude.com downloads.claude.ai statsig.com sentry.io"
+claude.ai claude.com platform.claude.com downloads.claude.ai frame.claudeusercontent.com"
 # provider_hosts <name> [region]: a provider's endpoints; fails for an unknown name or missing region.
 provider_hosts() {
   local r="${2:-}"
@@ -100,29 +105,39 @@ for e in $entries; do
   fi
 done
 
-# --- DNS-time allowlisting (#1) ---------------------------------------------------------------
-# dnsmasq, on 127.0.0.1, becomes the container's only resolver. For an allowlisted name (and its
-# subdomains) it adds each answer's IPs to the "allowed-dns" set before returning the answer, so a
-# connection that follows a lookup is never blocked by an IP the one-shot resolution below didn't
-# see (rotating pools, CDNs). Its upstream is the resolver Docker gave the container (127.0.0.11 on
-# a compose network), saved once per container; DNS to anywhere else is blocked below.
+# --- DNS (#1) ---------------------------------------------------------------------------------
+# dnsmasq, on 127.0.0.1, is the container's only resolver, and the only process that may ask the one
+# Docker gave the container (the rules below; 127.0.0.11 on a compose network), which is saved once
+# per container. It forwards the allowlisted names and what is under them, and nothing else: any
+# other name is REFUSED and never leaves the container, so it can't carry data out. A name under a
+# listed one is still forwarded, to that domain's nameservers. Refused lookups
+# are logged for root only. For a forwarded name it adds each answer's IPs to the "allowed-dns" set
+# before returning the answer, so a connection that follows a lookup is never blocked by an IP the
+# one-shot resolution below didn't see (rotating pools, CDNs). `mode off` forwards every name.
 UPSTREAM=/run/resolv.conf.upstream
 [ -f "$UPSTREAM" ] || cp /etc/resolv.conf "$UPSTREAM"
+DNS_USER=berth-dns                  # dnsmasq's user (Dockerfile): the rules tell it from node by uid
+DNS_LOG=/var/log/berth              # root's alone
+REFUSED=$DNS_LOG/dns-refused.log    # one "<time> <type> <name>" per refused lookup
 # dns_upstreams: the resolvers this container's DNS traffic goes to, one per line: the upstream
 # file's nameservers, then Docker's ExtServers, which it writes as "[1.2.3.4 host(5.6.7.8) fd00::1]".
 # A host(...) one is asked from the host's network namespace, not from here, so it needs no rule
 # and gets none.
-dns_upstreams() {
-  awk '/^nameserver/ {print $2}' "$UPSTREAM"
+dns_extservers() {
   sed -n 's/^# ExtServers: \[\(.*\)\].*$/\1/p' "$UPSTREAM" | tr ',' ' ' | tr -s ' ' '\n' \
     | grep -E '^[0-9a-fA-F:.]+$' || true
 }
+dns_upstreams() {
+  awk '/^nameserver/ {print $2}' "$UPSTREAM"
+  dns_extservers
+}
 # dns_answers: whether a lookup gets an answer from upstream. The name is new each time, so no cache
-# can answer for it, and "no such name" is an answer. One lost packet isn't "no DNS": a resolver
+# can answer for it, and "no such name" is an answer. It is under a listed one (GitHub's, in BASE):
+# dnsmasq refuses any other itself. One lost packet isn't "no DNS": a resolver
 # that drops some UDP queries (seen at a cloud provider, #159) is asked again, then over TCP. With
 # no DNS at all this takes about 15 s.
 dns_asked() {
-  dig +noall +comments "$@" "berth-dns-check-$RANDOM$RANDOM.example.com" 2>/dev/null \
+  dig +noall +comments "$@" "berth-dns-check-$RANDOM$RANDOM.github.com" 2>/dev/null \
     | grep -qE 'status: (NOERROR|NXDOMAIN)'
 }
 dns_answers() {
@@ -136,9 +151,15 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
   local f="$1" ns e; shift
   {
     echo "listen-address=127.0.0.1"; echo "bind-interfaces"; echo "no-resolv"; echo "cache-size=1000"
-    for ns in $(awk '/^nameserver/ {print $2}' "$UPSTREAM"); do echo "server=$ns"; done
-    # dnsmasq matches a name and everything under it, and has no wildcard for sets: `*.example.com`
-    # goes in as `example.com`.
+    echo "log-queries=extra"   # what dns_log reads the refused lookups from
+    # No upstream for the rest: a name is forwarded only when a `server=/name/` line has it. dnsmasq
+    # matches a name and everything under it, and has no wildcard: `*.example.com` goes in as
+    # `example.com`.
+    for ns in $(awk '/^nameserver/ {print $2}' "$UPSTREAM"); do
+      if [ "$mode" = off ]; then echo "server=$ns"
+      else for e in "$@"; do echo "server=/${e#\*.}/$ns"; done
+      fi
+    done
     for e in "$@"; do echo "ipset=/${e#\*.}/allowed-dns"; done
   } > "$f"
 }
@@ -170,9 +191,51 @@ dns_stop() {
   kill -9 "$pid" 2>/dev/null || true
   for _ in $(seq 1 10); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
 }
-# dns_start: start dnsmasq on the config in place. It doesn't keep the apply lock (9), which it
-# would hold for as long as it runs.
-dns_start() { dnsmasq --conf-file="$1" --pid-file=/run/dnsmasq.pid --user=root 9>&-; }
+# dns_log: from dnsmasq's log on stdin, keep the refused lookups, and apart from them what dnsmasq
+# says about itself. Its query lines are "<serial> <client> query[A] <name> from <client>", then
+# "<serial> <client> config error is REFUSED" when no `server=` line has the name.
+dns_log() {
+  trap '' HUP INT
+  umask 077
+  local line entry file asked=()
+  while IFS= read -r line; do
+    file=""
+    if [[ "$line" =~ \ ([0-9]+)\ [0-9a-fA-F.:]+/[0-9]+\ (.*)$ ]]; then
+      local n=$((BASH_REMATCH[1] % 512)) what="${BASH_REMATCH[2]}"
+      if [[ "$what" =~ ^query\[([A-Za-z0-9=-]+)\]\ (.*)\ from\  ]]; then
+        asked[n]="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+      elif [[ "$what" == "config error is REFUSED"* ]]; then
+        printf -v entry '%(%Y-%m-%dT%H:%M:%S%z)T %s' -1 "${asked[n]:-? ?}"; file=$REFUSED
+      fi
+    else
+      entry="$line"; file=$DNS_LOG/dnsmasq.log
+    fi
+    [ -n "$file" ] || continue
+    # One older file is kept: a process that asks in a loop can't fill the disk.
+    [ "$(stat -c %s "$file" 2>/dev/null || echo 0)" -lt 1048576 ] || mv -f "$file" "$file.1"
+    printf '%s\n' "$entry" >> "$file"
+  done
+}
+# dns_start: start dnsmasq on the config in place, and wait until it answers. It runs in the
+# foreground (-k), so that its log can be a pipe to dns_log; in its own session, with none of the
+# caller's files, so `docker exec … apply` ends and the apply lock (9) isn't kept. The log pipe is
+# non-blocking, so when dns_log falls behind dnsmasq drops log lines, not lookups (log-async doesn't
+# apply to a log facility).
+dns_start() {
+  local pid
+  install -d -m 700 "$DNS_LOG"
+  ( exec 9>&- </dev/null >/dev/null 2>&1
+    exec setsid perl -MFcntl -e 'fcntl(STDERR, F_SETFL, fcntl(STDERR, F_GETFL, 0) | O_NONBLOCK) or die "$!"; exec @ARGV or die "$!"' \
+      dnsmasq --conf-file="$1" --pid-file=/run/dnsmasq.pid --user="$DNS_USER" --group="$DNS_USER" \
+      --keep-in-foreground --log-facility=- 2> >(dns_log) ) &
+  pid=$!
+  for _ in $(seq 1 30); do
+    kill -0 "$pid" 2>/dev/null || break
+    ! { [ -s /run/dnsmasq.pid ] && dig +time=1 +tries=1 @127.0.0.1 localhost >/dev/null 2>&1; } || return 0
+    sleep 0.1
+  done
+  return 1
+}
 dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point resolv.conf at it
   local conf=/run/berth-dnsmasq.conf new=/run/berth-dnsmasq.conf.new e ok=()
   ipset create -exist allowed-dns hash:ip timeout 3600
@@ -199,19 +262,24 @@ dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point
     rm -f /run/dnsmasq.pid
     # Once more if it couldn't start: the port can take a moment to be free after a kill -9.
     dns_start "$conf" || { sleep 0.5; dns_start "$conf" || true; }
-    for _ in 1 2 3 4 5 6 7 8 9 10; do dns_running && break; sleep 0.2; done
   else
     dns_down="DNS allowlist not updated"
     echo "firewall: dnsmasq refuses its config, kept as $new:" >&2
     dnsmasq --test --conf-file="$new" 2>&1 | sed 's/^/firewall:   /' >&2 || true
+    # The one running may still forward every name, from before `mode on`.
+    [ "$mode" = off ] || ! grep -q '^server=[^/]' "$conf" 2>/dev/null || dns_stop
   fi
-  if dns_running; then
-    { echo "nameserver 127.0.0.1"; grep -E '^(search|options)' "$UPSTREAM" || true; } > /etc/resolv.conf
+  if ! dns_running; then
+    dns_down="dnsmasq isn't running"
+    echo "firewall: WARNING dnsmasq isn't running: names can't be resolved in this container" >&2
+    tail -n 5 "$DNS_LOG/dnsmasq.log" 2>/dev/null | sed 's/^/firewall:   /' >&2 || true
+  fi
+  # With `mode off` and no dnsmasq, the resolver Docker gave the container is used directly. With
+  # the firewall on there is no way around it: names don't resolve until it runs again.
+  if [ "$mode" = off ] && ! dns_running; then
+    cat "$UPSTREAM" > /etc/resolv.conf
   else
-    # No dnsmasq: names still resolve, through the resolver Docker gave the container, and reach
-    # what the one-shot resolution below allows. Only the DNS-time allowlisting is lost.
-    dns_down="no DNS allowlisting"; cat "$UPSTREAM" > /etc/resolv.conf
-    echo "firewall: WARNING dnsmasq isn't running; using the container's own resolver (rotating IP pools may be blocked)" >&2
+    { echo "nameserver 127.0.0.1"; grep -E '^(search|options)' "$UPSTREAM" || true; } > /etc/resolv.conf
   fi
 }
 dns_setup "${domains[@]}"
@@ -276,27 +344,40 @@ else
 fi
 
 iptables -F CLAUDE-EGRESS
-iptables -A CLAUDE-EGRESS -o lo -j ACCEPT
-iptables -A CLAUDE-EGRESS -m state --state ESTABLISHED,RELATED -j ACCEPT
-# DNS goes to dnsmasq (loopback, accepted above), which asks the upstream Docker gave the
-# container. Only that upstream is reachable on port 53: no DNS to arbitrary resolvers, which also
-# closes DNS-based exfiltration. The upstream is the file's nameservers that aren't loopback, and
-# the resolvers Docker's own DNS (127.0.0.11) forwards to: it lists them as "# ExtServers: [...]",
-# and it sends those queries from this network namespace, through this chain, whenever the host's
-# resolver isn't a loopback stub (a `dns` setting in daemon.json, a LAN or VPN resolver). Without a
-# rule for them, every lookup fails (#98).
-for ns in $(dns_upstreams); do
+# DNS first, ahead of everything that accepts: node asks dnsmasq (loopback), and only dnsmasq asks
+# the resolver Docker gave the container. Docker's own, 127.0.0.11, is on loopback too, and Docker
+# rewrites the port on the way to it, so every packet to that address counts. Docker's resolver in
+# turn asks the ones it lists as "# ExtServers: [...]" from this network namespace, through this
+# chain, as root, whenever the host's resolver isn't a loopback stub (a `dns` setting in
+# daemon.json, a LAN or VPN resolver). Without a rule for that, every lookup fails (#98).
+dns_uid=$(id -u "$DNS_USER")
+iptables -A CLAUDE-EGRESS -d 127.0.0.11 -m owner --uid-owner "$dns_uid" -j ACCEPT
+iptables -A CLAUDE-EGRESS -d 127.0.0.11 -j REJECT --reject-with icmp-port-unreachable
+ext=" $(dns_extservers | tr '\n' ' ')"
+for ns in $(dns_upstreams | sort -u); do
+  uids="$dns_uid"; [[ "$ext" != *" $ns "* ]] || uids+=" 0"
   case "$ns" in
     127.*) ;;
-    *:*) ip6tables -C OUTPUT -d "$ns" -p udp --dport 53 -j ACCEPT 2>/dev/null || ip6tables -A OUTPUT -d "$ns" -p udp --dport 53 -j ACCEPT 2>/dev/null || true
-         ip6tables -C OUTPUT -d "$ns" -p tcp --dport 53 -j ACCEPT 2>/dev/null || ip6tables -A OUTPUT -d "$ns" -p tcp --dport 53 -j ACCEPT 2>/dev/null || true ;;
+    *:*) for uid in $uids; do
+           for p in udp tcp; do
+             rule=(OUTPUT -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT)
+             ip6tables -C "${rule[@]}" 2>/dev/null || ip6tables -A "${rule[@]}" 2>/dev/null || true
+           done
+         done ;;
     *[!0-9.]*) ;;
-    *) iptables -A CLAUDE-EGRESS -d "$ns" -p udp --dport 53 -j ACCEPT
-       iptables -A CLAUDE-EGRESS -d "$ns" -p tcp --dport 53 -j ACCEPT ;;
+    *) for p in udp tcp; do
+         for uid in $uids; do
+           iptables -A CLAUDE-EGRESS -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT
+         done
+         iptables -A CLAUDE-EGRESS -d "$ns" -p "$p" --dport 53 -j REJECT --reject-with icmp-port-unreachable
+       done ;;
   esac
 done
-subnet=$(ip -4 route | awk '!/default/ && /proto kernel/ {print $1; exit}')
-[ -n "$subnet" ] && iptables -A CLAUDE-EGRESS -d "$subnet" -j ACCEPT
+# Nothing else on the org's network: not the bridge gateway (the host's side), not a neighbour.
+# Replies to what comes in (SSH, the browser terminal) are ESTABLISHED; anything else there needs
+# its address in the allowlist.
+iptables -A CLAUDE-EGRESS -o lo -j ACCEPT
+iptables -A CLAUDE-EGRESS -m state --state ESTABLISHED,RELATED -j ACCEPT
 iptables -A CLAUDE-EGRESS -m set --match-set allowed dst -j ACCEPT
 iptables -A CLAUDE-EGRESS -m set --match-set allowed-dns dst -j ACCEPT
 iptables -A CLAUDE-EGRESS -j REJECT --reject-with icmp-admin-prohibited
