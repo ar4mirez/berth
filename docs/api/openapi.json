@@ -4091,6 +4091,32 @@
                         "null"
                       ]
                     },
+                    "narrow": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "applied": {
+                          "type": "boolean"
+                        },
+                        "entries": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "provider": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "provider",
+                        "entries",
+                        "applied"
+                      ],
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
                     "org": {
                       "type": "string"
                     },
@@ -4103,7 +4129,8 @@
                     "org",
                     "file",
                     "entries",
-                    "live"
+                    "live",
+                    "narrow"
                   ],
                   "type": "object"
                 }
@@ -4190,7 +4217,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "entries": {
-                    "description": "allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset",
+                    "description": "allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset (narrow also takes @provider: the model provider's hosts)",
                     "items": {
                       "type": "string"
                     },
@@ -4231,6 +4258,32 @@
                             "null"
                           ]
                         },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "org": {
                           "type": "string"
                         },
@@ -4243,7 +4296,8 @@
                         "org",
                         "file",
                         "entries",
-                        "live"
+                        "live",
+                        "narrow"
                       ],
                       "type": "object"
                     },
@@ -4356,7 +4410,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "entries": {
-                    "description": "allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset",
+                    "description": "allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset (narrow also takes @provider: the model provider's hosts)",
                     "items": {
                       "type": "string"
                     },
@@ -4397,6 +4451,32 @@
                             "null"
                           ]
                         },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "org": {
                           "type": "string"
                         },
@@ -4409,7 +4489,8 @@
                         "org",
                         "file",
                         "entries",
-                        "live"
+                        "live",
+                        "narrow"
                       ],
                       "type": "object"
                     },
@@ -4500,6 +4581,367 @@
         "x-berth-operation": "fw deny"
       }
     },
+    "/v1/orgs/{org}/firewall/narrow": {
+      "delete": {
+        "description": "Clear a running org's narrow list: its allowlist applies again. Nothing restarts. It widens what a narrowed org can reach: needs a caller with the admin scope, and no MCP server offers it.",
+        "operationId": "firewall_unnarrow",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "firewall": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entries": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "live": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "org": {
+                          "type": "string"
+                        },
+                        "schema": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema",
+                        "org",
+                        "file",
+                        "entries",
+                        "live",
+                        "narrow"
+                      ],
+                      "type": "object"
+                    },
+                    "output": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "output",
+                    "firewall"
+                  ],
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "description": "With Accept: text/event-stream: the operation's progress as berth.event/v1 events (start, step, output, then done or failed), then a `result` event with the document.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "This caller may not do this: read-only, a token without the scope, or a restart without `confirm`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "Clear a running org's narrow list: its allowlist applies again",
+        "x-berth-about": "Clear a running org's narrow list: its allowlist applies again. Nothing restarts.",
+        "x-berth-access": "admin",
+        "x-berth-operation": "fw unnarrow"
+      },
+      "post": {
+        "description": "Narrow a running org's egress for a while (for one run in it): only these entries are allowed, in place of its allowlist (not GitHub, npm or the model provider unless listed: `@provider` is the model provider's hosts), whatever the allowlist or `fw off` says. Connections the container has open to anywhere else stop working. It stays until firewall_unnarrow or until the container is recreated. Everything in the container is narrowed, people's sessions too. Only a successful answer means the org is narrowed: after a failure, don't run what has to be held back (the list may be partly in place: firewall_show says, with `narrow.applied` false while it isn't, and firewall_unnarrow clears it). It replaces the org's allowlist, with whatever hosts it is given, and cuts its open connections: needs a caller with the admin scope, and no MCP server offers it.",
+        "operationId": "firewall_narrow",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "entries": {
+                    "description": "allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset (narrow also takes @provider: the model provider's hosts)",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "entries"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "firewall": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entries": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "live": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "org": {
+                          "type": "string"
+                        },
+                        "schema": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema",
+                        "org",
+                        "file",
+                        "entries",
+                        "live",
+                        "narrow"
+                      ],
+                      "type": "object"
+                    },
+                    "output": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "output",
+                    "firewall"
+                  ],
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "description": "With Accept: text/event-stream: the operation's progress as berth.event/v1 events (start, step, output, then done or failed), then a `result` event with the document.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "This caller may not do this: read-only, a token without the scope, or a restart without `confirm`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "Narrow a running org's egress for a while (for one run in it): only these entries are allowed, in place of its allowlist (not GitHub, npm or the model provider unless listed: `@provider` is the model provider's hosts), whatever the allowlist or `fw off` says",
+        "x-berth-about": "Narrow a running org's egress for a while (for one run in it): only these entries are allowed, in place of its allowlist (not GitHub, npm or the model provider unless listed: `@provider` is the model provider's hosts), whatever the allowlist or `fw off` says. Connections the container has open to anywhere else stop working. It stays until firewall_unnarrow or until the container is recreated. Everything in the container is narrowed, people's sessions too. Only a successful answer means the org is narrowed: after a failure, don't run what has to be held back (the list may be partly in place: firewall_show says, with `narrow.applied` false while it isn't, and firewall_unnarrow clears it).",
+        "x-berth-access": "admin",
+        "x-berth-operation": "fw narrow"
+      }
+    },
     "/v1/orgs/{org}/firewall/off": {
       "post": {
         "description": "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts. Changes the org: needs the server started with --allow-writes.",
@@ -4540,6 +4982,32 @@
                             "null"
                           ]
                         },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "org": {
                           "type": "string"
                         },
@@ -4552,7 +5020,8 @@
                         "org",
                         "file",
                         "entries",
-                        "live"
+                        "live",
+                        "narrow"
                       ],
                       "type": "object"
                     },
@@ -4683,6 +5152,32 @@
                             "null"
                           ]
                         },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "org": {
                           "type": "string"
                         },
@@ -4695,7 +5190,8 @@
                         "org",
                         "file",
                         "entries",
-                        "live"
+                        "live",
+                        "narrow"
                       ],
                       "type": "object"
                     },
@@ -4941,6 +5437,32 @@
                             "null"
                           ]
                         },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
                         "org": {
                           "type": "string"
                         },
@@ -4953,7 +5475,8 @@
                         "org",
                         "file",
                         "entries",
-                        "live"
+                        "live",
+                        "narrow"
                       ],
                       "type": "object"
                     },

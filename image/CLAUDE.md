@@ -20,7 +20,7 @@ Never ask for a secret in the conversation. If a task needs an API key the org d
 If `/etc/claude-env/mediated` exists, this org holds no credentials: whatever needs one is done outside the container. Don't ask for secrets, don't sign in to anything (`claude`, `gh`) and don't store a key or token. Everything under `/home/node` except `.mise` is also gone when the container is recreated (Claude history, settings, shell history); mise tools persist.
 
 ## Network
-Outbound traffic goes through an allowlist firewall. A connection error, "Connection refused", "administratively prohibited", "Could not resolve host" or "Temporary failure in name resolution" usually means the host is blocked: only allowlisted names resolve. The host machine and the org's own network are blocked too. Don't work around it: name the exact host(s) and ask the user to run on the host `berth fw allow <org> <host>`. Presets exist for common ecosystems (`@python @go @rust @ruby @node @docker ...`).
+Outbound traffic goes through an allowlist firewall. A connection error, "Connection refused", "administratively prohibited", "Could not resolve host" or "Temporary failure in name resolution" usually means the host is blocked: only allowlisted names resolve. The host machine and the org's own network are blocked too. Don't work around it: name the exact host(s) and ask the user to run on the host `berth fw allow <org> <host>` (while the org is narrowed, which `/run/firewall.status` says, an allowed host applies only after the narrow list is cleared). Presets exist for common ecosystems (`@python @go @rust @ruby @node @docker ...`).
 
 ## General guidelines
 - Never use the em dash "—". Use a plain dash "-" instead, or rephrase.

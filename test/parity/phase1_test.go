@@ -120,7 +120,8 @@ var readCommands = map[string]bool{"ls": true, "info": true, "whoami": true, "lo
 
 // writingSubs are the subcommands of those commands that write (refused under --read-only).
 var writingSubs = map[string]map[string]bool{
-	"fw":   {"allow": true, "add": true, "deny": true, "remove": true, "rm": true, "on": true, "off": true, "edit": true, "reload": true},
+	"fw": {"allow": true, "add": true, "deny": true, "remove": true, "rm": true, "on": true, "off": true, "edit": true, "reload": true,
+		"narrow": true, "unnarrow": true},
 	"repo": {"add": true, "new": true, "create": true, "publish": true, "rm": true, "remove": true, "adopt": true, "sync": true, "policy": true},
 }
 

@@ -1,16 +1,29 @@
 #!/usr/bin/env bash
 # Default-deny egress firewall driven by /config/firewall.txt (live-editable via `berth fw`).
-#   init-firewall.sh apply    (re)build the allowlist and rules; safe to run anytime
-#   init-firewall.sh presets  list available @presets
+#   init-firewall.sh apply               (re)build the allowlist and rules; safe to run anytime
+#   init-firewall.sh narrow <entry>...   replace the allowlist with these, and apply (below)
+#   init-firewall.sh unnarrow            clear the narrow list, and apply firewall.txt again
+#   init-firewall.sh presets             list available @presets
 # File format: one entry per line. `mode on|off`, a domain (or `*.domain`), an IPv4 address or range,
 # or `@preset`. An entry that is none of these is skipped with a warning, and the rest still applies
 # (#104). Exit codes: 0 applied; 3 applied, but something was skipped, DNS allowlisting is down, or
 # DNS doesn't answer (#98); anything else, not applied.
+#
+# A narrow list (`berth fw <org> narrow`) stands in for firewall.txt until it is cleared: what is
+# allowed is the list's entries, nothing else, not even GitHub, npm or the model provider, whatever
+# firewall.txt says (`mode off` included). An `@provider` entry allows the model provider's hosts: the
+# provider firewall.txt named when the list was set. Connections the container already has to anywhere else stop working at once. The
+# list is root's, in the container's own layer: it outlives the 5-minute refresh, a restart of the
+# container and whoever set it, and is gone when the container is recreated. A list that can't be
+# read, or has a line that can't be used, allows nothing at all.
 set -euo pipefail
 set -f   # entries are split on spaces and may hold a `*`: never expand them against the filesystem
 
 CONF=/config/firewall.txt
 STATUS=/run/firewall.status
+NARROW=/var/lib/berth-firewall/narrow      # not under /run: some engines make that a tmpfs
+NARROW_HEADER="# berth fw narrow v1"       # its first line; "provider <name> [region]" is the second
+NARROW_BUILT=/run/berth-firewall.built     # the narrow list the "allowed-narrow" set was built from
 
 # Always allowed: GitHub, npm, and the model provider's endpoints (Anthropic's unless the file has a
 # `provider` line, which `berth org create --profile` writes). A name must be listed to resolve, so
@@ -58,6 +71,34 @@ if [ "${1:-apply}" = "presets" ]; then
   exit 0
 fi
 
+# An entry is an IPv4 address or range, or a name dnsmasq can match: a hostname, optionally with a
+# leading `*.`. Anything else is skipped: one name dnsmasq refuses would cost the container its
+# resolver (#104). `berth fw allow` applies the same rule before it writes the file.
+IP_RE='^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$'
+LABEL='[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?'
+NAME_RE="^(\\*\\.)?$LABEL(\\.$LABEL)*\$"
+# narrow_entry <entry>: whether a narrow list may hold it: the same forms, @provider, and only a
+# preset this image has.
+narrow_entry() {
+  case "$1" in
+    @provider) ;;
+    @?*) [ -n "${PRESETS[${1#@}]:-}" ] ;;
+    *) [[ "$1" =~ $IP_RE || "$1" =~ $NAME_RE ]] ;;
+  esac
+}
+usage() { echo "usage: init-firewall.sh [apply | narrow <entry>... | unnarrow | presets]" >&2; exit 2; }
+cmd="${1:-apply}"; [ $# -eq 0 ] || shift
+case "$cmd" in
+  apply|unnarrow) [ $# -eq 0 ] || usage ;;
+  narrow)
+    [ $# -gt 0 ] || usage
+    # All or nothing: a list with an entry that can't be used changes nothing.
+    for e in "$@"; do
+      narrow_entry "$e" || { echo "firewall: not narrowed: '$e' isn't a hostname, an IPv4 address or range, @provider, or a preset this image has" >&2; exit 1; }
+    done ;;
+  *) usage ;;
+esac
+
 # One apply at a time (#149). A change from the host can arrive while the container's own refresh
 # runs (entrypoint.sh), and two runs rebuilding the sets and restarting dnsmasq at once leave
 # neither's result: the second one's dnsmasq found the first one's still on port 53.
@@ -67,7 +108,7 @@ if ! flock -w 120 9; then
   exit 1
 fi
 
-mode=on; entries="$BASE"; provider="$ANTHROPIC"
+mode=on; entries="$BASE"; provider="$ANTHROPIC"; provider_spec=anthropic
 if [ -f "$CONF" ]; then
   while read -r line; do
     line="${line%%#*}"; line="$(echo "$line" | xargs)"; [ -n "$line" ] || continue
@@ -75,7 +116,7 @@ if [ -f "$CONF" ]; then
       "mode off") mode=off ;;
       "mode on")  mode=on ;;
       "provider "*) read -r _ pname pregion _ <<< "$line"
-            if h=$(provider_hosts "$pname" "$pregion"); then provider="$h"
+            if h=$(provider_hosts "$pname" "$pregion"); then provider="$h"; provider_spec="$pname${pregion:+ $pregion}"
             else echo "firewall: bad provider line '$line' (anthropic | bedrock <region> | vertex <region> | openrouter)" >&2; fi ;;
       @*) p="${line#@}"; [ -n "${PRESETS[$p]:-}" ] && entries+=" ${PRESETS[$p]}" \
             || echo "firewall: unknown preset @$p" >&2 ;;
@@ -83,14 +124,57 @@ if [ -f "$CONF" ]; then
     esac
   done < "$CONF"
 fi
-entries+=" $provider"
 
-# An entry is an IPv4 address or range, or a name dnsmasq can match: a hostname, optionally with a
-# leading `*.`. Anything else is skipped: one name dnsmasq refuses would cost the container its
-# resolver (#104). `berth fw allow` applies the same rule before it writes the file.
-IP_RE='^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$'
-LABEL='[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?'
-NAME_RE="^(\\*\\.)?$LABEL(\\.$LABEL)*\$"
+# --- The narrow list ---------------------------------------------------------------------------
+case "$cmd" in
+  narrow)
+    install -d -m 755 "${NARROW%/*}"
+    printf '%s\n' "$NARROW_HEADER" "provider $provider_spec" "$@" > "$NARROW.new"
+    chmod 644 "$NARROW.new"
+    echo "on 0 narrowed (not applied yet)" > "$STATUS"   # what stays if this run dies half way
+    [ ! -d "$NARROW" ] || rm -rf "$NARROW"
+    mv -f "$NARROW.new" "$NARROW" ;;
+  unnarrow)
+    if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
+      echo "on 0 narrowed (not applied yet)" > "$STATUS"
+      rm -rf "$NARROW"
+    fi ;;
+esac
+# read_narrow: sets entries from the narrow list, @provider as the provider its second line names;
+# fails if it can't use all of it.
+read_narrow() {
+  local line n=0 word pname pregion rest hosts="" list=""
+  [ -f "$NARROW" ] && [ -r "$NARROW" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case $n in
+      1) [ "$line" = "$NARROW_HEADER" ] || return 1 ;;
+      2) read -r word pname pregion rest <<< "$line"
+         [ "$word" = provider ] && [ -z "$rest" ] && hosts=$(provider_hosts "$pname" "$pregion") || return 1 ;;
+      *) narrow_entry "$line" || return 1
+         case "$line" in
+           @provider) list+=" $hosts" ;;
+           @*) list+=" ${PRESETS[${line#@}]}" ;;
+           *) list+=" $line" ;;
+         esac ;;
+    esac
+  done < "$NARROW"
+  [ $n -ge 3 ] || return 1
+  entries="$list"
+}
+# Whatever is at that path counts as a list: one that can't be read must not mean "no list".
+narrowed=""; narrow_bad=""
+if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
+  narrowed=1; mode=on
+  if ! read_narrow; then
+    narrow_bad=1; entries=""
+    echo "firewall: WARNING the narrow list $NARROW can't be used: nothing is allowed. Set it again with berth fw narrow, or clear it: berth fw unnarrow ${ORG:-<org>}" >&2
+  fi
+fi
+[ -n "$narrowed" ] || entries+=" $provider"
+# The sets the rules match. A narrow list has its own, so nothing allowed before it carries over.
+SET=allowed; DNS_SET=allowed-dns
+[ -z "$narrowed" ] || { SET=allowed-narrow; DNS_SET=allowed-narrow-dns; }
 skipped=(); dns_down=""
 skip() {  # skip <entry> <why>
   skipped+=("$1"); echo "firewall: skipping '$1': $2" >&2
@@ -104,6 +188,10 @@ for e in $entries; do
   else skip "$e" "not a hostname, an IPv4 address or range, or an @preset"
   fi
 done
+# The name the DNS check asks under has to be one dnsmasq forwards: GitHub's (in BASE), or, with a
+# narrow list, its first domain ("" when it has none, and there is nothing to ask).
+PROBE=github.com
+[ -z "$narrowed" ] || { PROBE="${domains[0]:-}"; PROBE="${PROBE#\*.}"; }
 
 # --- DNS (#1) ---------------------------------------------------------------------------------
 # dnsmasq, on 127.0.0.1, is the container's only resolver, and the only process that may ask the one
@@ -137,10 +225,11 @@ dns_upstreams() {
 # that drops some UDP queries (seen at a cloud provider, #159) is asked again, then over TCP. With
 # no DNS at all this takes about 15 s.
 dns_asked() {
-  dig +noall +comments "$@" "berth-dns-check-$RANDOM$RANDOM.github.com" 2>/dev/null \
+  dig +noall +comments "$@" "berth-dns-check-$RANDOM$RANDOM.$PROBE" 2>/dev/null \
     | grep -qE 'status: (NOERROR|NXDOMAIN)'
 }
 dns_answers() {
+  [ -n "$PROBE" ] || return 0
   local i
   for i in 1 2 3; do
     ! dns_asked +time=2 +tries=2 || return 0
@@ -160,7 +249,7 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
       else for e in "$@"; do echo "server=/${e#\*.}/$ns"; done
       fi
     done
-    for e in "$@"; do echo "ipset=/${e#\*.}/allowed-dns"; done
+    for e in "$@"; do echo "ipset=/${e#\*.}/$DNS_SET"; done
   } > "$f"
 }
 dns_ok() { dnsmasq --test --conf-file="$1" >/dev/null 2>&1; }
@@ -238,7 +327,7 @@ dns_start() {
 }
 dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point resolv.conf at it
   local conf=/run/berth-dnsmasq.conf new=/run/berth-dnsmasq.conf.new e ok=()
-  ipset create -exist allowed-dns hash:ip timeout 3600
+  ipset create -exist "$DNS_SET" hash:ip timeout 3600
   # dnsmasq checks the config before it replaces the running one: a config it refuses must never
   # leave the container without a resolver (#104).
   dns_conf "$new" "$@"
@@ -282,6 +371,17 @@ dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point
     { echo "nameserver 127.0.0.1"; grep -E '^(search|options)' "$UPSTREAM" || true; } > /etc/resolv.conf
   fi
 }
+# A narrow list that isn't the one the sets were built from starts from nothing: no address learned
+# for another list stays, and dnsmasq restarts so that its cache can't hold one back from the set.
+fresh=""
+if [ -n "$narrowed" ] && ! cmp -s "$NARROW" "$NARROW_BUILT"; then
+  fresh=1
+  rm -f "$NARROW_BUILT"
+  echo "on 0 narrowed (not applied yet)" > "$STATUS"   # what stays if this run dies half way
+  dns_stop
+  rm -f /run/berth-dnsmasq.conf
+  ipset flush allowed-narrow-dns 2>/dev/null || true
+fi
 dns_setup "${domains[@]}"
 
 # finish <status> <message>: record the status, and end with 3 if something was skipped.
@@ -289,6 +389,7 @@ finish() {
   local problems=""
   [ ${#skipped[@]} -eq 0 ] || problems="${#skipped[@]} skipped"
   [ -z "$dns_down" ] || problems+="${problems:+, }$dns_down"
+  [ -z "$narrow_bad" ] || problems+="${problems:+, }bad narrow list: nothing is allowed"
   # The rules are in place: a lookup must still get through. A firewall that looks fine while
   # nothing resolves is the worst outcome (#98).
   if [ -z "${dns_ok-unchecked}" ] || ! dns_answers; then
@@ -298,8 +399,17 @@ finish() {
   echo "$1${problems:+ ($problems)}" > "$STATUS"
   echo "firewall: $2"
   [ -n "$problems" ] || exit 0
-  [ ${#skipped[@]} -eq 0 ] || echo "firewall: WARNING skipped (see above): ${skipped[*]}. Remove each with: berth fw deny ${ORG:-<org>} '<entry>'" >&2
+  local remove=". Remove each with: berth fw deny ${ORG:-<org>} '<entry>'"
+  [ -z "$narrowed" ] || remove=""
+  [ ${#skipped[@]} -eq 0 ] || echo "firewall: WARNING skipped (see above): ${skipped[*]}$remove" >&2
   exit 3
+}
+
+# drop_narrow_sets: once no rule matches them.
+drop_narrow_sets() {
+  rm -f "$NARROW_BUILT"
+  ipset destroy allowed-narrow 2>/dev/null || true
+  ipset destroy allowed-narrow-dns 2>/dev/null || true
 }
 
 iptables -N CLAUDE-EGRESS 2>/dev/null || true
@@ -308,42 +418,53 @@ iptables -C OUTPUT -j CLAUDE-EGRESS 2>/dev/null || iptables -I OUTPUT 1 -j CLAUD
 if [ "$mode" = "off" ]; then
   iptables -F CLAUDE-EGRESS
   ip6tables -P OUTPUT ACCEPT 2>/dev/null || true
+  drop_narrow_sets
   finish off "OFF (all egress allowed)"
 fi
 
 # Build the new set while the old rules still allow DNS/GitHub, then swap atomically.
-ipset create -exist allowed hash:net
-ipset create -exist allowed-new hash:net; ipset flush allowed-new
+ipset create -exist "$SET" hash:net
+ipset create -exist "$SET-new" hash:net; ipset flush "$SET-new"
 # With no DNS at all (the upstream is down, or can't be reached), nothing below would resolve, at
 # four seconds a name, and the swap would replace the allowlist with an empty one. The addresses
-# already allowed are kept instead, until a rebuild that can resolve (#98).
+# already allowed are kept instead, until a rebuild that can resolve (#98), though never those of
+# another narrow list. A refresh of the same narrow list only adds to its set, so that a name
+# moving to another address doesn't cut a connection that is open.
 dns_ok=1; dns_answers || dns_ok=""
+into="$SET-new"
+if [ -n "$narrowed" ]; then [ -n "$fresh" ] || into="$SET"
+elif [ -z "$dns_ok" ]; then into="$SET"
+fi
 if [ -n "$dns_ok" ]; then
-  if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
-    echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':' | while read -r c; do ipset add -exist allowed-new "$c"; done
-  else
-    echo "firewall: WARNING could not fetch GitHub ranges" >&2
+  if [ -z "$narrowed" ]; then
+    if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
+      echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':' | while read -r c; do ipset add -exist "$into" "$c"; done
+    else
+      echo "firewall: WARNING could not fetch GitHub ranges" >&2
+    fi
   fi
   for e in "${ips[@]}"; do
-    ipset add -exist allowed-new "$e" 2>/dev/null || skip "$e" "not an IPv4 address or range"
+    ipset add -exist "$into" "$e" 2>/dev/null || skip "$e" "not an IPv4 address or range"
   done
   for e in "${domains[@]}"; do
     case " ${skipped[*]} " in *" $e "*) continue ;; esac   # dnsmasq refused it above
     e="${e#\*.}"
     for ip in $(dig +short +time=2 +tries=2 A "$e" | grep -E '^[0-9]+(\.[0-9]+){3}$' || true); do
-      ipset add -exist allowed-new "$ip"
+      ipset add -exist "$into" "$ip"
     done
   done
-  ipset swap allowed-new allowed && ipset destroy allowed-new
 else
   echo "firewall: WARNING no DNS: names weren't resolved again, and the addresses already allowed are kept" >&2
   for e in "${ips[@]}"; do
-    ipset add -exist allowed "$e" 2>/dev/null || skip "$e" "not an IPv4 address or range"
+    ipset add -exist "$into" "$e" 2>/dev/null || skip "$e" "not an IPv4 address or range"
   done
-  ipset destroy allowed-new
 fi
+[ "$into" = "$SET" ] || ipset swap "$SET-new" "$SET"
+ipset destroy "$SET-new"
 
-iptables -F CLAUDE-EGRESS
+# The chain is replaced in one step: there is no moment with half of it, or none.
+rules=()
+rule() { rules+=("-A CLAUDE-EGRESS $*"); }
 # DNS first, ahead of everything that accepts: node asks dnsmasq (loopback), and only dnsmasq asks
 # the resolver Docker gave the container. Docker's own, 127.0.0.11, is on loopback too, and Docker
 # rewrites the port on the way to it, so every packet to that address counts. Docker's resolver in
@@ -351,8 +472,8 @@ iptables -F CLAUDE-EGRESS
 # chain, as root, whenever the host's resolver isn't a loopback stub (a `dns` setting in
 # daemon.json, a LAN or VPN resolver). Without a rule for that, every lookup fails (#98).
 dns_uid=$(id -u "$DNS_USER")
-iptables -A CLAUDE-EGRESS -d 127.0.0.11 -m owner --uid-owner "$dns_uid" -j ACCEPT
-iptables -A CLAUDE-EGRESS -d 127.0.0.11 -j REJECT --reject-with icmp-port-unreachable
+rule -d 127.0.0.11 -m owner --uid-owner "$dns_uid" -j ACCEPT
+rule -d 127.0.0.11 -j REJECT --reject-with icmp-port-unreachable
 ext=" $(dns_extservers | tr '\n' ' ')"
 for ns in $(dns_upstreams | sort -u); do
   uids="$dns_uid"; [[ "$ext" != *" $ns "* ]] || uids+=" 0"
@@ -360,29 +481,45 @@ for ns in $(dns_upstreams | sort -u); do
     127.*) ;;
     *:*) for uid in $uids; do
            for p in udp tcp; do
-             rule=(OUTPUT -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT)
-             ip6tables -C "${rule[@]}" 2>/dev/null || ip6tables -A "${rule[@]}" 2>/dev/null || true
+             rule6=(OUTPUT -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT)
+             ip6tables -C "${rule6[@]}" 2>/dev/null || ip6tables -A "${rule6[@]}" 2>/dev/null || true
            done
          done ;;
     *[!0-9.]*) ;;
     *) for p in udp tcp; do
          for uid in $uids; do
-           iptables -A CLAUDE-EGRESS -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT
+           rule -d "$ns" -p "$p" --dport 53 -m owner --uid-owner "$uid" -j ACCEPT
          done
-         iptables -A CLAUDE-EGRESS -d "$ns" -p "$p" --dport 53 -j REJECT --reject-with icmp-port-unreachable
+         rule -d "$ns" -p "$p" --dport 53 -j REJECT --reject-with icmp-port-unreachable
        done ;;
   esac
 done
 # Nothing else on the org's network: not the bridge gateway (the host's side), not a neighbour.
 # Replies to what comes in (SSH, the browser terminal) are ESTABLISHED; anything else there needs
 # its address in the allowlist.
-iptables -A CLAUDE-EGRESS -o lo -j ACCEPT
-iptables -A CLAUDE-EGRESS -m state --state ESTABLISHED,RELATED -j ACCEPT
-iptables -A CLAUDE-EGRESS -m set --match-set allowed dst -j ACCEPT
-iptables -A CLAUDE-EGRESS -m set --match-set allowed-dns dst -j ACCEPT
-iptables -A CLAUDE-EGRESS -j REJECT --reject-with icmp-admin-prohibited
+rule -o lo -j ACCEPT
+if [ -z "$narrowed" ]; then
+  rule -m state --state ESTABLISHED,RELATED -j ACCEPT
+else
+  # Only replies on connections that came in pass by their state. One the container opened needs its
+  # destination in the narrow list on every packet, however long ago it was opened.
+  rule -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT
+fi
+rule -m set --match-set "$SET" dst -j ACCEPT
+rule -m set --match-set "$DNS_SET" dst -j ACCEPT
+# A reset ends a connection that was open at once; the ICMP error alone would leave it retrying.
+[ -z "$narrowed" ] || rule -p tcp -j REJECT --reject-with tcp-reset
+rule -j REJECT --reject-with icmp-admin-prohibited
+printf '%s\n' '*filter' '-F CLAUDE-EGRESS' "${rules[@]}" COMMIT | iptables-restore --noflush
 ip6tables -P OUTPUT DROP 2>/dev/null || true
 ip6tables -C OUTPUT -o lo -j ACCEPT 2>/dev/null || ip6tables -A OUTPUT -o lo -j ACCEPT 2>/dev/null || true
 
-n=$(ipset list allowed | grep -cE '^[0-9]' || true)   # 0 networks is a count, not a failure (no DNS at all)
-finish "on $n" "ON ($n allowlisted networks)"
+n=$(ipset list "$SET" | grep -cE '^[0-9]' || true)   # 0 networks is a count, not a failure (no DNS at all)
+if [ -z "$narrowed" ]; then
+  drop_narrow_sets
+  finish "on $n" "ON ($n allowlisted networks)"
+fi
+[ -n "$fresh" ] && [ -n "$dns_ok" ] && cp "$NARROW" "$NARROW_BUILT" 2>/dev/null || true
+only="nothing"
+[ -n "$narrow_bad" ] || only="$(tail -n +3 "$NARROW" | paste -sd ' ')"
+finish "on $n narrowed" "NARROWED ($n allowlisted networks): only $only; firewall.txt is ignored until: berth fw unnarrow ${ORG:-<org>}"

@@ -123,6 +123,21 @@ type Firewall struct {
 	// Live is /run/firewall.status in the running container ("on 159", "off"), "unknown" if it
 	// can't be read, or nil when the org is down.
 	Live *string `json:"live"`
+	// Narrow is the narrow list (`fw <org> narrow`) in force in the running container, in place of
+	// Entries; nil when there is none, or the org is down.
+	Narrow *FirewallNarrow `json:"narrow"`
+}
+
+// FirewallNarrow is a narrow list: all the org may reach.
+type FirewallNarrow struct {
+	// Provider is the list's provider line ("anthropic", "bedrock <region>", …): the provider whose
+	// hosts an @provider entry allows. "" when the list can't be read, and then nothing is allowed.
+	Provider string `json:"provider"`
+	// Entries are its hosts, addresses, @presets and @provider, as they were given.
+	Entries []string `json:"entries"`
+	// Applied is false while a narrow or unnarrow hasn't finished: the rules in force may not match
+	// the list.
+	Applied bool `json:"applied"`
 }
 
 // Hosts is `berth host ls --output json` (#44).

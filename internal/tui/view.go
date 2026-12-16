@@ -201,7 +201,7 @@ func (m *Model) detailView() (body, keys string) {
 			{"SSH", fmt.Sprintf("ssh -p %s %s@%s", port(d.Info.SSHPort), d.Info.User, d.Info.SSHHost)},
 			{"Browser terminal", "port " + port(d.Info.TTYDPort)},
 			{"Git key", key},
-			{"Firewall", fmt.Sprintf("%d entries", len(d.Firewall.Entries))}, {"Repos", fmt.Sprintf("%d registered", len(d.Repos.Repos))},
+			{"Firewall", fmt.Sprintf("%d entries", len(d.Firewall.Entries)) + yes(d.Firewall.Narrow != nil, ", narrowed", "")}, {"Repos", fmt.Sprintf("%d registered", len(d.Repos.Repos))},
 			{"Variables", fmt.Sprintf("%d", len(d.Env.Vars))}, {"Packages", fmt.Sprintf("%d", len(d.Packages.Packages))},
 		} {
 			fmt.Fprintf(&b, "  %-18s%s\n", kv[0], kv[1])
@@ -212,6 +212,16 @@ func (m *Model) detailView() (body, keys string) {
 			live = *d.Firewall.Live
 		}
 		b.WriteString("  live: " + live + "\n\n")
+		if n := d.Firewall.Narrow; n != nil {
+			switch {
+			case !n.Applied:
+				b.WriteString("  A NARROW OR UNNARROW DID NOT FINISH: the firewall in force may not match what is shown. Apply it with: berth fw " + m.open + " reload\n\n")
+			case len(n.Entries) == 0:
+				b.WriteString("  NARROWED: nothing is allowed: the narrow list can't be read. The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
+			default:
+				b.WriteString("  NARROWED: only " + strings.Join(n.Entries, " ") + " (@provider is " + n.Provider + "). The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
+			}
+		}
 		rows := [][]string{{"ENTRY"}}
 		for _, e := range d.Firewall.Entries {
 			rows = append(rows, []string{e})

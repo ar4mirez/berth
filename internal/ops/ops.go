@@ -37,10 +37,13 @@ const (
 type Op struct {
 	Access  Access
 	Restart Restart
-	// Admin is true for an operation that can't be undone, or that takes or shows a secret (#167):
-	// through the API it needs a caller that may do everything, beyond one that may write or restart.
-	// On the command line it changes nothing: whoever types the command is that caller.
+	// Admin is true for an operation that can't be undone, or that takes or shows a secret (#167),
+	// or that AdminWhy says more about: through the API it needs a caller that may do everything,
+	// beyond one that may write or restart. On the command line it changes nothing: whoever types
+	// the command is that caller.
 	Admin bool
+	// AdminWhy is why an Admin operation is one, when it is neither of those two (NeedsAdmin).
+	AdminWhy string
 	// Note says when a Maybe restart happens, or anything else a caller must know.
 	Note string
 	// JSON is true when the operation returns data (`--output json`).
@@ -53,6 +56,14 @@ type Op struct {
 	NoJSON string
 	// Subs, for Access BySub: the subcommands. "" is the default subcommand.
 	Subs map[string]Op
+}
+
+// NeedsAdmin says why an Admin operation is one, for a refusal and for the API's document.
+func (o Op) NeedsAdmin() string {
+	if o.AdminWhy != "" {
+		return o.AdminWhy
+	}
+	return "can't be undone, or handles a secret"
 }
 
 var (
@@ -130,6 +141,10 @@ var Catalog = map[string]Op{
 		// Applied live inside a running container; no restart.
 		"allow": write, "add": write, "deny": write, "remove": write, "rm": write,
 		"on": write, "off": write, "edit": write, "reload": write,
+		// The narrow list: a temporary list in place of the allowlist, in the running
+		// container. Its entries are the caller's to choose, so it can also add a host.
+		"narrow":   {Access: Write, Admin: true, AdminWhy: "replaces the org's allowlist, with whatever hosts it is given, and cuts its open connections"},
+		"unnarrow": {Access: Write, Admin: true, AdminWhy: "widens what a narrowed org can reach"},
 	}},
 	"repo": {Access: BySub, Subs: map[string]Op{
 		"ls": readJSON, "list": readJSON, "audit": readJSON,

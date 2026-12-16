@@ -2,6 +2,7 @@ package contract
 
 import (
 	"io/fs"
+	"path"
 	"regexp"
 	"strings"
 	"testing"
@@ -46,6 +47,8 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"checkouts.txt (repo-guard.js)", guard, "const CHECKOUTS = '" + CheckoutsFile + "';"},
 		{"firewall.txt", firewall, "CONF=" + FirewallFile + "\n"},
 		{"firewall status", firewall, "STATUS=" + FirewallStatus + "\n"},
+		{"firewall narrow list", firewall, "NARROW=" + FirewallNarrow + " "},
+		{"firewall narrow list: its directory", dockerfile, "install -d -m 755 -o root -g root " + path.Dir(FirewallNarrow) + "\n"},
 		{"firewall presets subcommand, apply the default", firewall, `if [ "${1:-apply}" = "presets" ]; then`},
 		{"git transport: shipped on PATH", dockerfile, "COPY git-ssh-guard git-remote-berth " + GitTransport + " " + SecretDrop + " /usr/local/bin/"},
 		{"secret drop: what env accept calls", shipped(t, "image/"+SecretDrop), "  --list)\n"},

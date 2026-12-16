@@ -41,6 +41,9 @@ var Routes = []Route{
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/test", Tool: "firewall_test"},
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/allow", Tool: "firewall_allow"},
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/deny", Tool: "firewall_deny"},
+	// The narrow list: the admin scope.
+	{Method: "POST", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_narrow"},
+	{Method: "DELETE", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_unnarrow"},
 	{Method: "GET", Path: "/v1/orgs/{org}/repos", Tool: "repos_list"},
 	{Method: "POST", Path: "/v1/orgs/{org}/repos", Tool: "repo_add"},
 	{Method: "DELETE", Path: "/v1/orgs/{org}/repos/{dir}", Tool: "repo_remove"},
