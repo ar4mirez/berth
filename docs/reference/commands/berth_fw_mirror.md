@@ -6,11 +6,11 @@ title: berth fw mirror
 
 ## berth fw mirror
 
-take Go modules, npm and PyPI from berth's package mirror (applies at the next restart)
+take packages and toolchains from berth's mirror (applies at the next restart)
 
 ### Synopsis
 
-take Go modules, npm and PyPI from berth's package mirror (applies at the next restart)
+take packages and toolchains from berth's mirror (applies at the next restart)
 
 Docs: https://ar4mirez.github.io/berth/reference/commands/berth_fw_mirror/
 

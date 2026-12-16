@@ -77,9 +77,22 @@ mirrored=""
 if [ -e "$MIRROR_CONF" ]; then
   mirrored=1
   BASE="${BASE/registry.npmjs.org/$MIRROR_NAME}"
-  PRESETS[node]="nodejs.org $MIRROR_NAME"
+  PRESETS[node]="$MIRROR_NAME"
   PRESETS[python]="$MIRROR_NAME"
   PRESETS[go]="go.dev $MIRROR_NAME"
+  PRESETS[ruby]="$MIRROR_NAME"
+  PRESETS[rust]="$MIRROR_NAME"
+  # @mise keeps what is still reached directly: what mise downloads from these comes through the
+  # mirror (mirror-env.sh).
+  mise=""
+  for h in ${PRESETS[mise]}; do
+    case "$h" in
+      mise-versions.jdx.dev|tuf-repo-cdn.sigstore.dev|dl.google.com|static.rust-lang.org|sh.rustup.rs|nodejs.org) ;;
+      *) mise="$mise $h" ;;
+    esac
+  done
+  PRESETS[mise]="${mise# } $MIRROR_NAME"
+  unset mise h
 fi
 
 if [ "${1:-apply}" = "presets" ]; then

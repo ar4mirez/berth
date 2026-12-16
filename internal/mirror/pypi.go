@@ -11,8 +11,8 @@ import (
 	"golang.org/x/crypto/blake2b"
 )
 
-// PyPI, under PyPIPath: the simple index (simple/<project>/) and the files
-// (files/packages/...). The index's file addresses are rewritten to the mirror's, relative to the
+// PyPI, under PyPIPath: the simple index (simple/<project>/), the files (files/packages/...) and
+// a project's JSON (pypi/<project>/json), where mise's pipx tools read the versions. The index's file addresses are rewritten to the mirror's, relative to the
 // page, which is what pip follows and what uv's proxy-index needs: the same path under the mirror
 // as under files.pythonhosted.org, so uv.lock keeps PyPI's addresses.
 
@@ -45,6 +45,10 @@ func (s *Server) servePyPI(w http.ResponseWriter, r *http.Request, rest string) 
 		s.servePyPIFile(w, r, f, strings.TrimPrefix(rest, "files/"))
 		return
 	}
+	if project, found := strings.CutPrefix(p, "pypi/"); found {
+		s.servePyPIProject(w, r, project)
+		return
+	}
 	name, found := strings.CutPrefix(p, "simple/")
 	slash := strings.HasSuffix(name, "/")
 	name = strings.TrimSuffix(name, "/")
@@ -65,6 +69,17 @@ func (s *Server) servePyPI(w http.ResponseWriter, r *http.Request, rest string) 
 	d := document{url: s.up.PyPI + "/simple/" + name + "/", accept: accept, ttl: listTTL}
 	w.Header().Set("Vary", "Accept")
 	s.serveRewritten(w, r, d, s.rewriteIndex)
+}
+
+// servePyPIProject serves pypi/<project>/json as PyPI sends it: the file addresses in it are
+// left, since it is read for the versions and installs go through the simple index.
+func (s *Server) servePyPIProject(w http.ResponseWriter, r *http.Request, rest string) {
+	name, found := strings.CutSuffix(rest, "/json")
+	if !found || !pypiProject.MatchString(name) {
+		s.refuse(w, r, http.StatusNotFound, "not a project's JSON")
+		return
+	}
+	s.serve(w, r, document{url: s.up.PyPI + "/pypi/" + name + "/json", accept: "application/json", ttl: listTTL})
 }
 
 // rewriteIndex points a simple index page's files at the mirror.

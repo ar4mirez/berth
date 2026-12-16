@@ -2,7 +2,8 @@ name: image
 
 # Builds the container image from image/ on a real daemon (#39): the installed versions must be the
 # pinned ones, and a download that doesn't match its pinned sha256 must fail the build. It also
-# builds berth-egress, the package mirror, and installs through it from an org.
+# builds berth-egress, the package mirror, and installs packages and toolchains through it from an
+# org.
 on:
   pull_request:
     paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", ".github/workflows/image.yml"]
@@ -17,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: build the image
@@ -413,6 +414,8 @@ jobs:
         env:
           GOPROXY: https://proxy.golang.org
           GOTOOLCHAIN: local
+          # mise asks api.github.com for a few releases, which limits the runners' shared address.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           # The context a host builds from when there is no released image.
@@ -423,7 +426,7 @@ jobs:
           printf 'http://mirror.berth.internal:8080\n' > "$cfg/mirror"
           chmod 644 "$cfg"/*
           mounts=(-v "$(go env GOROOT):/opt/go:ro" -v "$tools/pkg/bin:/opt/uv:ro" -v "$work:/work" -v "$PWD/test/image/mirror_client.sh:/mirror_client.sh:ro")
-          docker run --rm -u node "${mounts[@]}" --entrypoint bash berth-image-ci /mirror_client.sh baseline
+          docker run --rm -u node -e GITHUB_TOKEN "${mounts[@]}" --entrypoint bash berth-image-ci /mirror_client.sh baseline
 
           docker network create berth-mirror-ci >/dev/null
           # The mirror as berth makes it (internal/app/mirror.go), on the default network.
@@ -431,7 +434,7 @@ jobs:
             --sysctl net.ipv4.ip_forward=0 -v berth-mirror-cache-ci:/cache berth-egress-ci mirror >/dev/null
           fail() { echo "BAD: $1" >&2; docker logs berth-mirror-org >&2 || true; docker logs berth-mirror >&2 || true; exit 1; }
           docker run -d --name berth-mirror-org --network berth-mirror-ci --cap-add NET_ADMIN --cap-add NET_RAW \
-            -e ORG=t-ci -v "$cfg:/config:ro" "${mounts[@]}" berth-image-ci >/dev/null
+            -e ORG=t-ci -e GITHUB_TOKEN -v "$cfg:/config:ro" "${mounts[@]}" berth-image-ci >/dev/null
           # Attached after the org's container starts, under its name, as berth does it.
           docker network connect --alias mirror.berth.internal berth-mirror-ci berth-mirror
           for _ in $(seq 90); do
@@ -443,6 +446,16 @@ jobs:
           if grep -q 'mirror: WARNING' <<<"$logs"; then fail "the entrypoint didn't reach the mirror"; fi
           docker exec berth-mirror /berth-egress healthcheck || fail "healthcheck"
           docker exec -u node berth-mirror-org bash -lc 'bash /mirror_client.sh mirror' || fail "installs through the mirror"
+          # A mirrored org's presets name no registry the mirror serves.
+          presets=$(docker exec berth-mirror-org /usr/local/bin/init-firewall.sh presets)
+          for p in node python ruby rust; do
+            grep -qx "@$p *mirror.berth.internal" <<<"$presets" || fail "@$p in mirror mode: $presets"
+          done
+          grep '^@mise ' <<<"$presets" | grep -qE 'nodejs\.org|dl\.google\.com|static\.rust-lang\.org|mise-versions' && fail "@mise in mirror mode: $presets"
+          # yarn 1, left out of the mirror: with its registry allowed, yarn.lock is as it was without it.
+          echo registry.yarnpkg.com >> "$cfg/firewall.txt"
+          docker exec berth-mirror-org /usr/local/bin/init-firewall.sh apply >/dev/null || fail "allowing registry.yarnpkg.com"
+          docker exec -u node berth-mirror-org bash -lc 'bash /mirror_client.sh yarn1' || fail "yarn 1"
           # Mirror down: installs fail, and nothing else is tried.
           docker stop berth-mirror >/dev/null
           if docker exec -u node berth-mirror-org bash -lc 'cd /tmp && GOMODCACHE=/tmp/gomod3 /opt/go/bin/go mod download github.com/google/uuid@v1.6.0'; then
