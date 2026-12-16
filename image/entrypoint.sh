@@ -61,7 +61,8 @@ chown root:node /etc/claude-env/env && chmod 640 /etc/claude-env/env
 # --- Git identity (per org) --------------------------------------------------
 # The git key is mounted at /opt/claude-secrets/ssh (root-only). Git's transport is the system-wide
 # git-ssh-guard (see Dockerfile), which only connects for repos in /config/repos.txt.
-install -d -m 700 -o node -g node /home/node/.ssh
+# As node: /home/node is node's, and root would chown and chmod whatever a link left there points at.
+as_node install -d -m 700 /home/node/.ssh
 # Supervised processes' state (berth-proc, #216): the container's own, gone with it. A container
 # that starts again (its restart policy, a reboot) keeps its writable layer: none of it survives.
 rm -rf /run/berth/procs
@@ -85,19 +86,22 @@ fi
 
 # --- Claude Code defaults (model + permissions are enforced by managed settings) ---
 CFG=/home/node/.claude
-[ -f "$CFG/settings.json" ] || echo '{ "includeCoAuthoredBy": true }' > "$CFG/settings.json"
-[ -f "$CFG/.claude.json" ] || echo '{}' > "$CFG/.claude.json"
-tmp=$(mktemp)
-jq '.hasCompletedOnboarding = true
-    | .bypassPermissionsModeAccepted = true
-    | .remoteDialogSeen = true
-    | .projects["/workspace"].hasTrustDialogAccepted = true' \
-  "$CFG/.claude.json" > "$tmp" && cat "$tmp" > "$CFG/.claude.json" && rm -f "$tmp"
 # A bind mount shared through virtiofs (Apple's container, #95) refuses a chown of the mount itself.
 # Its files are the host user's whoever writes them, so node can use them anyway.
 if ! chown -R node:node "$CFG" 2>/dev/null; then
   [ "$(awk -v m="$CFG" '$2 == m { print $3 }' /proc/mounts)" = virtiofs ] || { echo "entrypoint: can't make $CFG node's" >&2; exit 1; }
 fi
+# Written as node: the folder is node's, and root would write through a link left at these names.
+# shellcheck disable=SC2016  # the inner shell expands these
+as_node sh -ec '
+  [ -f "$1/settings.json" ] || echo "{ \"includeCoAuthoredBy\": true }" > "$1/settings.json"
+  [ -f "$1/.claude.json" ] || echo "{}" > "$1/.claude.json"
+  tmp=$(mktemp)
+  jq "$2" "$1/.claude.json" > "$tmp" && cat "$tmp" > "$1/.claude.json" && rm -f "$tmp" || :' sh "$CFG" \
+  '.hasCompletedOnboarding = true
+    | .bypassPermissionsModeAccepted = true
+    | .remoteDialogSeen = true
+    | .projects["/workspace"].hasTrustDialogAccepted = true'
 
 # berth attaches the mirror to this network right after the container starts: what installs at a
 # start (the setup script, the pinned tools) waits for it, a while.

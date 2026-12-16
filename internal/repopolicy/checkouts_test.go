@@ -323,11 +323,16 @@ func TestSweepNeverFollowsALink(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "planted"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Every name the next minute could give it.
+	if err := os.MkdirAll(filepath.Join(work, "planted-dir", "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Every name the next minute could give them.
 	for s := range 60 {
 		at := time.Now().Add(time.Duration(s) * time.Second).Format("20060102-150405")
-		if err := os.Symlink(victim, filepath.Join(quarantine, "planted."+at)); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"planted", "planted-dir"} {
+			if err := os.Symlink(victim, filepath.Join(quarantine, name+"."+at)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	repos, checkouts := checkoutFiles(t, checkoutRepos, checkoutsTxt)
@@ -339,7 +344,19 @@ func TestSweepNeverFollowsALink(t *testing.T) {
 	if es, err := os.ReadDir(victim); err != nil || len(es) != 0 {
 		t.Errorf("the sweep moved into the link's folder: %v %v", es, err)
 	}
-	if _, err := os.Lstat(filepath.Join(work, "planted")); !os.IsNotExist(err) {
-		t.Errorf("not quarantined: %v", err)
+	for _, name := range []string{"planted", "planted-dir"} {
+		if _, err := os.Lstat(filepath.Join(work, name)); !os.IsNotExist(err) {
+			t.Errorf("%s not quarantined: %v", name, err)
+		}
+	}
+	moved, err := filepath.Glob(filepath.Join(quarantine, "planted-dir.*", "src"))
+	if err != nil || len(moved) != 1 {
+		t.Fatalf("planted-dir isn't in quarantine, as a folder of its own: %v %v", moved, err)
+	}
+	if fi, err := os.Lstat(filepath.Dir(moved[0])); err != nil || !fi.IsDir() {
+		t.Errorf("%s: %v %v, want the moved folder", filepath.Dir(moved[0]), fi, err)
+	}
+	if log, err := os.ReadFile(filepath.Join(root, "log")); err != nil || strings.Count(string(log), "quarantined /workspace/planted") != 2 {
+		t.Errorf("log: %q %v, want both moves", log, err)
 	}
 }

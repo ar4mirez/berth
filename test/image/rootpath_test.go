@@ -1,27 +1,17 @@
 package image
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 )
 
-// TestRootPath: what runs as root in the image looks nothing up where node writes, what is then
-// started as node has the whole PATH again, and the scripts root runs source it.
+// TestRootPath: root-path.sh, which the image's root scripts source, leaves only absolute folders
+// outside /home and /workspace on PATH, and keeps the whole PATH for what is then started as node.
+// That the scripts do source it, before they look anything up, is shown by running them in the
+// image (.github/workflows/image.yml, "root runs nothing a session can plant").
 func TestRootPath(t *testing.T) {
-	for _, name := range []string{"entrypoint.sh", "init-firewall.sh", "git-transport", "rc-supervisor.sh"} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		// `env bash` would find bash on the PATH before the script could say which PATH.
-		if !strings.HasPrefix(string(b), "#!/bin/bash\n") || !strings.Contains(string(b), ". /usr/local/lib/claude-env/root-path.sh") {
-			t.Errorf("%s runs as root: it needs #!/bin/bash and root-path.sh", name)
-		}
-	}
 	if runtime.GOOS != "linux" {
 		t.Skip("root-path.sh runs in the Linux image")
 	}
