@@ -12,8 +12,8 @@ import (
 // npm gets the metadata as it is, so its tarball addresses stay the registry's: npm records those
 // in package-lock.json and fetches them from the registry it is configured with
 // (replace-registry-host), which is the mirror. A lockfile made through the mirror is the one made
-// without it. Other clients (pnpm, yarn) fetch the address the metadata names, so for them it is
-// rewritten to the mirror's: pnpm and yarn berry leave such an address out of their lockfiles.
+// without it. Other clients (pnpm) fetch the address the metadata names, so for them it is
+// rewritten to the mirror's: pnpm leaves such an address out of its lockfile.
 
 // npmEscapes are what npm percent-encodes: the slash of a scoped name (and, by some clients, its @).
 var npmEscapes = map[string]byte{"%2f": '/', "%40": '@'}
@@ -49,6 +49,10 @@ func (s *Server) serveNPM(w http.ResponseWriter, r *http.Request, rest string) {
 	segs, ok := cleanSegments(p)
 	if !ok {
 		s.refuse(w, r, http.StatusBadRequest, "not a package")
+		return
+	}
+	if segs[0] == "-" {
+		s.refuse(w, r, http.StatusNotFound, "not a package: the mirror serves metadata and tarballs, not search, audit or accounts")
 		return
 	}
 	// The name: "name", or "@scope" and "name".

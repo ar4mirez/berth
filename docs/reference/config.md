@@ -22,7 +22,6 @@ using `~/.config/ccenv/backup.key` until berth has its own.
 home: ~/Work/claude-envs     # the state root; absolute, or starting with ~/
 engine: podman               # this machine's container engine: docker (the default) or podman
 bind: iface:wg0              # BIND_ADDR for new orgs here (docs/networking.md); unset: tailscale if installed, else 127.0.0.1
-mirror_go_hosts: [go.example.com]   # more module hosts the package mirror may fetch (docs/guides/mirror.md)
 ```
 
 ## The state root

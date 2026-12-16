@@ -3,7 +3,7 @@ package mirror
 // DefaultGoHosts are the hosts whose modules the mirror asks the Go proxy for. The proxy fetches a
 // module from whatever host its path names, so an unlisted name in a module path would carry data
 // to that host (the proxy asks it for the module). These are the code forges and the widely used
-// vanity domains. The owner adds others with mirror_go_hosts in berth's config.yaml.
+// vanity domains.
 var DefaultGoHosts = []string{
 	// Forges.
 	"github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "gitea.com", "gitee.com", "git.sr.ht",

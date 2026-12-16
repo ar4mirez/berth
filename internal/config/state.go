@@ -16,8 +16,6 @@ type State struct {
 	Engine string
 	// Bind is this machine's default BIND_ADDR for new orgs ("": ccenv's default; #58).
 	Bind string
-	// MirrorGoHosts are the Go module hosts config.yaml adds to the package mirror's list.
-	MirrorGoHosts string // comma-separated
 }
 
 // Writable returns nil when mutations are allowed, else an ErrReadOnly naming op

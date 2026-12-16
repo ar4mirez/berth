@@ -216,11 +216,6 @@ func addGlobalFlags(root *cobra.Command) {
 		if err := app.CheckBind(st.Bind); err != nil {
 			return err
 		}
-		goHosts, err := config.ResolveMirrorGoHosts(in)
-		if err != nil {
-			return err
-		}
-		st.MirrorGoHosts = strings.Join(goHosts, ",")
 		cmd.SetContext(context.WithValue(cmd.Context(), stateKey{}, st))
 		return nil
 	}

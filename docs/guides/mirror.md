@@ -37,7 +37,7 @@ The host writes the mirror's address to `/config/mirror`, and every shell, every
 |---|---|
 | Go | `GOPROXY=http://mirror.berth.internal:8080/go`, with no `,direct`. `GOSUMDB` is unchanged: the database is asked through the mirror |
 | npm | `npm_config_registry`, `npm_config_audit=false` |
-| pnpm, yarn, corepack, bun | `PNPM_CONFIG_REGISTRY`, `YARN_NPM_REGISTRY_SERVER`, `YARN_UNSAFE_HTTP_WHITELIST`, `COREPACK_NPM_REGISTRY`, `BUN_CONFIG_REGISTRY` |
+| pnpm | `PNPM_CONFIG_REGISTRY` |
 | pip | `PIP_INDEX_URL`, `PIP_TRUSTED_HOST` |
 | uv | `UV_PROXY_INDEX` and its settings, with `UV_PREVIEW_FEATURES=proxy-index` |
 
@@ -62,19 +62,15 @@ Installs fail, with an error that names `mirror.berth.internal`. Nothing falls b
 
 ## Lockfiles
 
-Lockfiles stay as the public registries would write them for Go (`go.sum`), npm (`package-lock.json`), pnpm, yarn 2 and later, and uv (`uv.lock`). So they work outside the org.
+Lockfiles stay as the public registries would write them for Go (`go.sum`), npm (`package-lock.json`), pnpm, and uv (`uv.lock`). So they work outside the org.
 
 ## Limits
 
-- **Go module hosts.** The Go proxy fetches any host a module path names, so the mirror takes a list: the large forges and the well-known module domains. Another one is refused with a message naming the setting; add it in `config.yaml` on the host, then restart a mirror-mode org:
-
-  ```yaml
-  mirror_go_hosts: [go.example.com]
-  ```
+- **Go module hosts.** The Go proxy fetches any host a module path names, so the mirror takes a fixed list: the large forges and the well-known module domains. A module from another host is refused with a message naming that host.
 
 - **A repo that sets `GOPROXY`** (in its `mise.toml`, for one) overrides the mirror, and then fails, since the registry isn't allowed. Private modules still need `GOPRIVATE` and a registered repo.
 - **uv** needs 0.13.13 or later. An older one ignores the variables, and fails against `pypi.org`.
-- **yarn 1** fetches what an existing `yarn.lock` names straight from `registry.yarnpkg.com`, whatever its registry setting, so those installs fail. New entries, in yarn 1 and bun, record the mirror's address.
+- **yarn, corepack and bun** are not pointed at the mirror yet. Their registries are off the allowlist in mirror mode, so their installs fail.
 - **A project's own default registry** for npm or pip is overridden by the variables. npm's scoped registries are not.
 - **`npm audit`** is off: it sends data, which the mirror refuses.
 - **Not mirrored yet:** crates, rubygems, and toolchain downloads by mise. Its `pipx:` backend asks `pypi.org` directly. Container images are not mirrored.

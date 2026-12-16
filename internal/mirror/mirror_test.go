@@ -366,22 +366,13 @@ func TestGoModuleHosts(t *testing.T) {
 		"/go/sumdb/sum.golang.org/lookup/example.com/x@v1.0.0",
 	} {
 		r := f.get(t, p)
-		if r.status != http.StatusForbidden || !strings.Contains(r.body, "mirror_go_hosts") {
-			t.Errorf("GET %s: %d %q, want 403 naming the setting", p, r.status, r.body)
+		host, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(p, "/go/sumdb/sum.golang.org/lookup/"), "/go/"), "/")
+		if r.status != http.StatusForbidden || !strings.Contains(r.body, host) {
+			t.Errorf("GET %s: %d %q, want 403 naming %s", p, r.status, r.body, host)
 		}
 	}
 	if got := f.g.asked(); len(got) != 0 {
 		t.Errorf("an unlisted host reached an upstream: %v", got)
-	}
-
-	m, err := New(Config{Cache: t.TempDir(), GoHosts: []string{"go.example.com"}, Upstreams: f.m.up})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	m.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/go/go.example.com/x/@v/list", nil))
-	if got := f.g.asked(); len(got) != 1 || got[0] != "/goproxy/go.example.com/x/@v/list" {
-		t.Errorf("an added host: %d, asked %v", rec.Code, got)
 	}
 }
 
@@ -413,7 +404,7 @@ func TestNPM(t *testing.T) {
 	if r.status != http.StatusOK || r.body != doc {
 		t.Errorf("npm: %d %q, want the document unchanged", r.status, r.body)
 	}
-	// pnpm and yarn fetch the address as it is: the mirror's.
+	// pnpm fetches the address as it is: the mirror's.
 	r = f.get(t, "/npm/@acme%2fwidgets", "User-Agent", "pnpm/12.0.0 npm/? node/v26", "Accept", npmInstall)
 	want := `"tarball":"` + f.url + `/npm/@acme/widgets/-/widgets-1.0.0.tgz"`
 	if r.status != http.StatusOK || !strings.Contains(r.body, want) {
@@ -432,10 +423,14 @@ func TestNPM(t *testing.T) {
 		t.Errorf("HEAD: %d %q", r.status, r.body)
 	}
 	wantStatus(t, "ping", f.get(t, "/npm/-/ping"), http.StatusOK)
-	for _, p := range []string{"/npm/-/v1/search", "/npm/-/all", "/npm/-/whoami", "/npm/-/user/org.couchdb.user:x"} {
+	f.g.asked()
+	for _, p := range []string{"/npm/-/v1/search", "/npm/-/all", "/npm/-/whoami", "/npm/-/user/org.couchdb.user:x", "/npm/%2d/whoami"} {
 		if r := f.get(t, p); r.status < 400 {
 			t.Errorf("%s: %d, the mirror has no listing and no account", p, r.status)
 		}
+	}
+	if got := f.g.asked(); len(got) != 0 {
+		t.Errorf("a registry endpoint reached the upstream: %v", got)
 	}
 }
 

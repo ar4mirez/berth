@@ -72,8 +72,6 @@ type Config struct {
 	Cache string
 	// MaxBytes is the cache's size limit: the least recently used entries go first. 0: no limit.
 	MaxBytes int64
-	// GoHosts are module hosts fetched besides DefaultGoHosts.
-	GoHosts []string
 	// Upstreams are Public unless a test says otherwise.
 	Upstreams Upstreams
 	// Transport reaches the upstreams; nil is http.DefaultTransport's settings.
@@ -107,9 +105,6 @@ func New(c Config) (*Server, error) {
 	s := &Server{up: c.Upstreams, cache: cc, log: c.Log, goHosts: map[string]bool{}}
 	for _, h := range DefaultGoHosts {
 		s.goHosts[h] = true
-	}
-	for _, h := range c.GoHosts {
-		s.goHosts[strings.ToLower(strings.TrimSpace(h))] = true
 	}
 	allowed, err := redirectPrefixes(c.Upstreams)
 	if err != nil {

@@ -99,8 +99,7 @@ func (s *Server) allowedModule(w http.ResponseWriter, r *http.Request, mod strin
 	if s.goHosts[h] {
 		return true
 	}
-	s.refuse(w, r, http.StatusForbidden, fmt.Sprintf("%s is not on the Go module host list, so %s isn't fetched. "+
-		"Its owner can add it: mirror_go_hosts in berth's config.yaml (docs/guides/mirror.md)", h, mod))
+	s.refuse(w, r, http.StatusForbidden, fmt.Sprintf("%s is not on the Go module host list, so %s isn't fetched (docs/guides/mirror.md)", h, mod))
 	return false
 }
 

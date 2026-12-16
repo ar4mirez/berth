@@ -2,7 +2,7 @@
 // mirror (docs/guides/mirror.md). It runs in its own image, one container per engine host, which
 // berth starts and attaches to the orgs that are in mirror mode.
 //
-//	berth-egress mirror [--listen :8080] [--cache /cache] [--max-size 20g] [--go-host HOST]...
+//	berth-egress mirror [--listen :8080] [--cache /cache] [--max-size 20g]
 //	berth-egress healthcheck [--url http://127.0.0.1:8080/healthz]
 package main
 
@@ -44,19 +44,11 @@ func run(args []string) error {
 	return errors.New("usage: berth-egress mirror|healthcheck")
 }
 
-// hosts is a repeatable flag.
-type hosts []string
-
-func (h *hosts) String() string     { return strings.Join(*h, ",") }
-func (h *hosts) Set(v string) error { *h = append(*h, v); return nil }
-
 func serve(args []string) error {
 	fs := flag.NewFlagSet("mirror", flag.ContinueOnError)
 	listen := fs.String("listen", ":8080", "address to serve on")
 	cache := fs.String("cache", "/cache", "cache directory")
 	size := fs.String("max-size", "20g", "cache size limit (bytes, or with k, m or g); 0 for none")
-	var goHosts hosts
-	fs.Var(&goHosts, "go-host", "a Go module host fetched besides the built-in list (repeatable)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -65,7 +57,7 @@ func serve(args []string) error {
 		return fmt.Errorf("--max-size %s: %w", *size, err)
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.LUTC)
-	m, err := mirror.New(mirror.Config{Cache: *cache, MaxBytes: limit, GoHosts: goHosts, Log: logger})
+	m, err := mirror.New(mirror.Config{Cache: *cache, MaxBytes: limit, Log: logger})
 	if err != nil {
 		return err
 	}

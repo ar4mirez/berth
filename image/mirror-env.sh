@@ -15,12 +15,8 @@ if [ -r /etc/claude-env/mirror ]; then
       # a POST, which the mirror refuses.
       export npm_config_registry="${npm_config_registry:-$_m/npm/}"
       export npm_config_audit="${npm_config_audit:-false}"
-      # pnpm, yarn, corepack and bun each read their own.
+      # pnpm reads its own.
       export PNPM_CONFIG_REGISTRY="${PNPM_CONFIG_REGISTRY:-$_m/npm/}"
-      export YARN_NPM_REGISTRY_SERVER="${YARN_NPM_REGISTRY_SERVER:-$_m/npm}"
-      export YARN_UNSAFE_HTTP_WHITELIST="${YARN_UNSAFE_HTTP_WHITELIST:-$_h}"
-      export COREPACK_NPM_REGISTRY="${COREPACK_NPM_REGISTRY:-$_m/npm}"
-      export BUN_CONFIG_REGISTRY="${BUN_CONFIG_REGISTRY:-$_m/npm/}"
       # pip
       export PIP_INDEX_URL="${PIP_INDEX_URL:-$_m/pypi/simple/}"
       export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-$_h}"

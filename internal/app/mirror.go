@@ -180,16 +180,12 @@ func (a *App) inspectMirror(ctx context.Context) (mirrorState, bool) {
 // mirrorRunArgs are the `docker run` arguments of the mirror: no published port, a read-only root,
 // no capability, and its cache volume the only thing it writes. It doesn't forward packets between
 // the org networks it is on.
-func mirrorRunArgs(tag, spec string, goHosts []string) []string {
-	args := []string{"run", "-d", "--name", contract.MirrorContainer, "--restart", "always",
-		"--label", mirrorSpecLabel + "=" + spec, "--network", "bridge",
+func mirrorRunArgs(tag string) []string {
+	return []string{"run", "-d", "--name", contract.MirrorContainer, "--restart", "always",
+		"--label", mirrorSpecLabel + "=" + tag, "--network", "bridge",
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--sysctl", "net.ipv4.ip_forward=0", "--memory", "1g", "--pids-limit", "512",
 		"-v", contract.MirrorVolume + ":/cache", tag, "mirror"}
-	for _, h := range goHosts {
-		args = append(args, "--go-host", h)
-	}
-	return args
 }
 
 // ensureMirror leaves a mirror of this berth's build running and answering. One from another build,
@@ -203,9 +199,7 @@ func (a *App) ensureMirror(ctx context.Context) error {
 	if set.EgressTag == "" {
 		return errors.New("the package mirror needs berth's own compose files")
 	}
-	goHosts := strings.FieldsFunc(a.State.MirrorGoHosts, func(r rune) bool { return r == ',' })
-	slices.Sort(goHosts)
-	spec := set.EgressTag + " " + strings.Join(goHosts, ",")
+	spec := set.EgressTag
 	m, there := a.inspectMirror(ctx)
 	if there && m.spec == spec {
 		if !m.running {
@@ -224,7 +218,7 @@ func (a *App) ensureMirror(ctx context.Context) error {
 			return fmt.Errorf("removing the old %s: %w", contract.MirrorContainer, err)
 		}
 	}
-	if _, err := a.capture(ctx, true, append([]string{"docker"}, mirrorRunArgs(set.EgressTag, spec, goHosts)...)...); err != nil {
+	if _, err := a.capture(ctx, true, append([]string{"docker"}, mirrorRunArgs(spec)...)...); err != nil {
 		// Another up can have started it between the look and here.
 		if again, ok := a.inspectMirror(ctx); !ok || again.spec != spec {
 			return fmt.Errorf("starting %s: %w", contract.MirrorContainer, err)

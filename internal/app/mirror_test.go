@@ -157,10 +157,10 @@ func TestMirrorAcrossUpRestartAndDown(t *testing.T) {
 	// A stopped mirror is started, not replaced.
 	e.stopped = true
 	up("t-acme", "inspect", "start", "exec", "network disconnect", "up", "network connect")
-	// Other settings replace it, and it goes back on every org's network: no org is restarted.
-	a.State.MirrorGoHosts = "go.example.com"
+	// Another build's is replaced, and it goes back on every org's network: no org is restarted.
+	e.spec = "berth-egress:older"
 	up("t-acme", "inspect", "image inspect", "rm", "run", "network connect", "network connect", "exec", "network disconnect", "up", "network connect")
-	if !strings.HasSuffix(e.spec, " go.example.com") || len(e.networks) != 2 {
+	if e.spec == "berth-egress:older" || len(e.networks) != 2 {
 		t.Errorf("replaced: spec %q, networks %v", e.spec, e.networks)
 	}
 	// down: off the network first, so compose can remove it.
