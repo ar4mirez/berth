@@ -62,6 +62,8 @@ RUN usermod -p '*' node \
 
 # dnsmasq's own user: only it may ask the resolver outside the container (init-firewall.sh).
 RUN useradd --system --uid 453 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin berth-dns
+# Where `berth fw <org> narrow` leaves its list: root's, and gone with the container.
+RUN install -d -m 755 -o root -g root /var/lib/berth-firewall
 
 # The pinned version: the registry's integrity for it must be the pinned one, and npm then checks
 # the tarball against it. A version set in org.env is installed as asked (npm still verifies it).

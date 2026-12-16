@@ -511,6 +511,14 @@ function app() {
       return f.live === null ? 'the org is down' : f.live
     },
 
+    // A narrow list (`berth fw <org> narrow`) stands in for the entries until it is cleared.
+    get fwNarrow() {
+      const n = this.detail.firewall && this.detail.firewall.narrow
+      if (!n) return ''
+      if (!n.entries.length) return "nothing is allowed: the narrow list can't be read"
+      return "only the model provider's hosts and " + n.entries.join(' ')
+    },
+
     get fwEntries() {
       return this.detail.firewall ? this.detail.firewall.entries : []
     },

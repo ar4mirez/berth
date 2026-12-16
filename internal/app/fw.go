@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"path"
@@ -16,15 +17,16 @@ import (
 // firewallTemplate is ccenv's write_firewall_template.
 func firewallTemplate(o string) string { return ops.FirewallTemplate(o) }
 
-// fwWrites are the fw subcommands that change the allowlist (or open an editor on it).
+// fwWrites are the fw subcommands that change what the org may reach (or open an editor on it).
 var fwWrites = map[string]bool{"allow": true, "add": true, "deny": true, "remove": true, "rm": true,
-	"on": true, "off": true, "edit": true, "reload": true}
+	"on": true, "off": true, "edit": true, "reload": true, "narrow": true, "unnarrow": true}
 
 // FwPresets is the preset list ccenv's completion offers for `fw <org> allow`.
 var FwPresets = []string{"@mise", "@python", "@node", "@go", "@rust", "@ruby", "@docker", "@gitlab", "@bitbucket", "@aws", "@gcp", "@azure", "@debian"}
 
 // Fw is `ccenv fw <org> [sub] [entries...]`. The writing subcommands need MANAGER=berth and are
-// refused under --read-only; show, presets and test read.
+// refused under --read-only; show, presets and test read. narrow and unnarrow are berth's own: they
+// set and clear a temporary list in the running container, and leave firewall.txt alone.
 func (a *App) Fw(ctx context.Context, o string, args []string) error {
 	sub := "show"
 	if len(args) > 0 {
@@ -70,6 +72,7 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		if a.Output == OutputJSON {
 			// The same data as the text, but no entries isn't an error here, just an empty list.
 			out.Live, _ = ops.FirewallLive(ctx, a, o)
+			out.Narrow = ops.GetFirewallNarrow(ctx, a, o, out.Live)
 			return a.writeJSON(out)
 		}
 		fmt.Fprintln(a.Stdout, f)
@@ -83,28 +86,15 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		}
 		if live, text := ops.FirewallLive(ctx, a, o); live != nil {
 			fmt.Fprintln(a.Stdout, "live: "+text)
+			a.showNarrow(o, text, ops.GetFirewallNarrow(ctx, a, o, live))
 		}
 		return nil
 	case "allow", "add":
 		if len(args) == 0 {
 			return fmt.Errorf("usage: %s fw %s allow <domain|ip|cidr|@preset>...", Tool, o) //nolint:staticcheck // ccenv's exact usage text
 		}
-		for i, e := range args {
-			// e="${e#*://}"; e="${e%%/*}"; e="${e%%:*}": https://x.com:443/path -> x.com
-			if _, after, ok := strings.Cut(e, "://"); ok {
-				e = after
-			}
-			// berth keeps an IPv4 range's mask (10.0.0.0/8): ccenv cut it, allowing only the first
-			// address (PARITY.md).
-			if !ipv4CIDR.MatchString(e) {
-				e, _, _ = strings.Cut(e, "/")
-				e, _, _ = strings.Cut(e, ":")
-			}
-			// Nothing is written unless every entry is one the firewall can use (#104; PARITY.md).
-			if err := fwEntry(e, args[i]); err != nil {
-				return err
-			}
-			args[i] = e
+		if err := fwEntries(args); err != nil {
+			return err
 		}
 		for _, e := range args {
 			if hasLine(content, e) {
@@ -160,6 +150,19 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		}
 		unlock()
 		return a.fwApply(ctx, o)
+	case "narrow":
+		if len(args) == 0 {
+			return fmt.Errorf("usage: %s fw %s narrow <domain|ip|cidr|@preset>...", Tool, o) //nolint:staticcheck // as the other fw usage lines
+		}
+		if err := fwEntries(args); err != nil {
+			return err
+		}
+		return a.fwNarrow(ctx, o, args)
+	case "unnarrow":
+		if len(args) > 0 {
+			return fmt.Errorf("usage: %s fw %s unnarrow", Tool, o)
+		}
+		return a.fwUnnarrow(ctx, o)
 	case "edit":
 		editor := a.Getenv("EDITOR")
 		if editor == "" {
@@ -211,6 +214,77 @@ func (a *App) fwApply(ctx context.Context, o string) error {
 	}
 	sayf(a.Stdout, "(saved; applies on: %s up %s)\n", Tool, o)
 	return nil
+}
+
+// fwEntries turns what was typed into the entries as the firewall takes them, in place, and refuses
+// the lot if one of them can't be used.
+func fwEntries(args []string) error {
+	for i, e := range args {
+		// e="${e#*://}"; e="${e%%/*}"; e="${e%%:*}": https://x.com:443/path -> x.com
+		if _, after, ok := strings.Cut(e, "://"); ok {
+			e = after
+		}
+		// berth keeps an IPv4 range's mask (10.0.0.0/8): ccenv cut it, allowing only the first
+		// address (PARITY.md).
+		if !ipv4CIDR.MatchString(e) {
+			e, _, _ = strings.Cut(e, "/")
+			e, _, _ = strings.Cut(e, ":")
+		}
+		// Nothing is written unless every entry is one the firewall can use (#104; PARITY.md).
+		if err := fwEntry(e, args[i]); err != nil {
+			return err
+		}
+		args[i] = e
+	}
+	return nil
+}
+
+// fwNarrow sets the org's narrow list, and succeeds only when the container says it is in force: a
+// caller runs what must be held back on that answer. It needs the org running, since the list lives
+// in the container. An image from before narrow takes the word for `apply` and narrows nothing.
+func (a *App) fwNarrow(ctx context.Context, o string, entries []string) error {
+	if err := ops.NeedUp(ctx, a, o); err != nil {
+		return err
+	}
+	err := a.passthrough(ctx, false, append([]string{"docker", "exec", contract.Container(o), contract.FirewallScript, "narrow"}, entries...)...)
+	// 3 is "in force, but something was skipped or DNS doesn't answer".
+	var code interface{ ExitCode() int }
+	if err != nil && (!errors.As(err, &code) || code.ExitCode() != 3) {
+		return err
+	}
+	if live, _ := ops.FirewallLive(ctx, a, o); live == nil || !ops.Narrowed(*live) {
+		return &ops.Error{Kind: ops.KindState, Code: 1,
+			Msg:  o + " is NOT narrowed: its container's image is from before `fw narrow`",
+			Hint: fmt.Sprintf("%s restart %s updates it, and stops the work running in it", Tool, o)}
+	}
+	return err
+}
+
+// fwUnnarrow clears the narrow list and applies firewall.txt again.
+func (a *App) fwUnnarrow(ctx context.Context, o string) error {
+	if err := ops.NeedUp(ctx, a, o); err != nil {
+		return err
+	}
+	return a.passthrough(ctx, false, "docker", "exec", contract.Container(o), contract.FirewallScript, "unnarrow")
+}
+
+// showNarrow is what `fw show` adds for a narrowed org.
+func (a *App) showNarrow(o, live string, n *ops.FirewallNarrow) {
+	if n == nil {
+		return
+	}
+	if strings.Contains(live, "(not applied yet)") {
+		sayf(a.Stdout, "NARROWING DID NOT FINISH: the rules from before may still be in force. Apply it with: %s fw %s reload\n", Tool, o)
+		return
+	}
+	if len(n.Entries) == 0 {
+		sayf(a.Stdout, "NARROWED: the narrow list can't be read, so nothing is allowed. Clear it with: %s fw %s unnarrow\n", Tool, o)
+		return
+	}
+	sayf(a.Stdout, "NARROWED: only these and the model provider's hosts (%s) are allowed, and the list above is ignored, until: %s fw %s unnarrow\n", n.Provider, Tool, o)
+	for _, e := range n.Entries {
+		fmt.Fprintln(a.Stdout, "  "+e) // as written: nothing in an entry is respelled
+	}
 }
 
 // fwName is a name init-firewall.sh gives dnsmasq: a hostname, optionally with a leading "*.".

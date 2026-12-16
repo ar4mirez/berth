@@ -102,6 +102,7 @@ uses to refuse writes under `--read-only`.
 **What no MCP server offers**, whatever it was started with. The [API](../api.md) has each of these, for a person:
 
 - destroying an org, which can't be undone (the `admin` scope);
+- [narrowing an org's firewall](firewall.md#narrowing-for-a-while), or clearing that: the list is the caller's to choose, and clearing it widens (the `admin` scope);
 - hosts: adding, removing and guarding them, and rotating berth's key on one. They are the operator's;
 - running a prompt in an org: one agent driving another;
 - upgrading berth: it replaces what is serving;

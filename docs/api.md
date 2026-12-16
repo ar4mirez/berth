@@ -84,7 +84,7 @@ berth serve --listen 127.0.0.1:8443            # the socket, and TCP
   | `read` (the default) | read |
   | `write` | also change things (firewall, repos, backups) |
   | `restart` | also start, restart and stop orgs, each still with `confirm` |
-  | `admin` | also what can't be undone (destroying an org, still with `confirm`), and what takes a secret: a variable's value, a Claude token, the API's own tokens |
+  | `admin` | also what can't be undone (destroying an org, still with `confirm`), what takes a secret (a variable's value, a Claude token, the API's own tokens), and [narrowing an org's firewall](guides/firewall.md#narrowing-for-a-while), and clearing that |
 
 - **berth keeps only a token's hash** (`~/.config/berth/api/tokens.json`, 0600). `berth serve token ls` lists names,
   scopes and dates; `berth serve token rm <name>` removes one, and a running server refuses it at once.
@@ -115,6 +115,7 @@ Each endpoint is one operation from berth's catalog, and the catalog decides wha
 | restarts a container | also needs the org's name again as `confirm` in the body, or it is refused (403) and says what would stop |
 | can't be undone (destroying an org) | also needs a caller that may do everything: the socket's owner, or a token with the `admin` scope |
 
+- **Narrowing an org's firewall needs the `admin` scope, and so does clearing it.** The list is the caller's to choose, so it can add a host as well as take hosts away, and it cuts the connections of everything in the container. `firewall.narrow` in the answer (and in `GET …/firewall`) is the list in force, or `null`. Run what must be held back only after a successful `POST …/firewall/narrow`. A caller with the `restart` scope can recreate the container, which drops the list.
 - **A secret is taken, and kept out of everything else.** A caller with the `admin` scope can set a variable, give
   an org its Claude token, or rotate a password; none of those values is ever in an operation's events or in the
   audit log, which has that it was set and not what to. Variables are listed by name. Two secrets are given
@@ -147,6 +148,8 @@ others take a JSON body.
 | `POST /v1/orgs/{org}/firewall/test` | Whether a running org can reach each host or URL now, tried from inside its container | read | `berth fw test` |
 | `POST /v1/orgs/{org}/firewall/allow` | Add entries to an org's egress allowlist | write | `berth fw allow` |
 | `POST /v1/orgs/{org}/firewall/deny` | Remove entries from an org's egress allowlist, exactly as written there | write | `berth fw deny` |
+| `POST /v1/orgs/{org}/firewall/narrow` | For a while, let a running org reach only the model provider and `entries`, cutting its other connections | admin | `berth fw narrow` |
+| `DELETE /v1/orgs/{org}/firewall/narrow` | Clear the narrow list: the allowlist applies again | admin | `berth fw unnarrow` |
 | `GET /v1/orgs/{org}/repos` | An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered | read | `berth repo ls` |
 | `POST /v1/orgs/{org}/repos` | Register a repository for an org and clone it into /workspace | write | `berth repo add` |
 | `DELETE /v1/orgs/{org}/repos/{dir}` | Unregister a repo from an org | write | `berth repo rm` |

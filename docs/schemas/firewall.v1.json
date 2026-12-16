@@ -19,6 +19,28 @@
         "null"
       ]
     },
+    "narrow": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "entries"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
     "org": {
       "type": "string"
     },
@@ -31,7 +53,8 @@
     "org",
     "file",
     "entries",
-    "live"
+    "live",
+    "narrow"
   ],
   "title": "berth.firewall/v1",
   "type": "object"

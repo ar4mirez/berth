@@ -13,6 +13,8 @@ berth fw presets acme                       # the presets and what each allows
 berth fw off acme                           # full access, until: berth fw on acme
 berth fw edit acme                          # edit firewall.txt in $EDITOR, then apply
 berth fw reload acme                        # re-apply (a host's addresses changed)
+berth fw narrow acme pypi.org               # for a while, only this and the model provider
+berth fw unnarrow acme                      # back to the allowlist
 ```
 
 ## Presets
@@ -125,6 +127,37 @@ account of their own.
 
 A line with an unknown provider, or without the region Bedrock and Vertex need, is reported by `berth fw reload acme`,
 and Anthropic's endpoints stay.
+
+## Narrowing for a while
+
+`berth fw <org> narrow <entries>` puts a temporary list in place of the allowlist, for a run that must not reach everything the org usually can. It takes what `fw allow` takes: domains, IPv4 addresses and ranges, URLs (the host is taken) and `@presets`.
+
+```console
+$ berth fw narrow acme proxy.golang.org
+firewall: NARROWED (2 allowlisted networks): only proxy.golang.org and the model provider's hosts; firewall.txt is ignored until: berth fw unnarrow acme
+$ berth fw show acme
+…
+live: on 2 narrowed
+NARROWED: only these and the model provider's hosts (anthropic) are allowed, and the list above is ignored, until: berth fw unnarrow acme
+  proxy.golang.org
+$ berth fw unnarrow acme
+```
+
+While an org is narrowed:
+
+- **Only the list and the model provider are allowed.** The provider is the one `firewall.txt` named when the list was set, with all of its hosts ([The model provider](#the-model-provider)). GitHub and npm are **not** allowed unless an entry names them. Some presets do (`@mise` includes `github.com`).
+- **DNS follows.** Only those names are forwarded; every other lookup is refused.
+- **Open connections are cut.** A connection the container already has to anywhere else stops working, and a new packet on it is answered with a reset. Connections into the container (SSH, the browser terminal) keep working.
+- **It holds for the whole container,** people's sessions included.
+- **Nothing inside `firewall.txt` widens it.** `fw allow`, `fw off` and `fw edit` still write the file, and it applies again once the list is cleared. `fw reload` and the 5-minute refresh keep the list.
+- **It stays until `fw unnarrow`, or until the container is recreated** (`up`, `restart`, or `down` then `up`). It survives a restart of the container, and whoever set it going away. The list is root's, in the container, so nothing running as `node` can change it.
+- **A list that can't be read allows nothing,** not even the model provider, until `fw narrow` sets it again or `fw unnarrow` clears it.
+
+`narrow` succeeds only when the container says the list is in force, so a program that runs something behind it must not run it when `narrow` fails. It needs the org running. An org whose container was created by a berth from before `narrow` can't be narrowed until it is restarted, and `narrow` says so.
+
+Through the [API](../api.md), both need the `admin` scope, and no MCP server offers them: the list is the caller's to choose, so it can add a host as well as take hosts away. A caller with the `restart` scope can recreate a container, which drops its list.
+
+Like the allowlist, a narrow list allows addresses. A listed name on a shared address (a CDN) lets through whatever else answers there to a program that connects by address. The provider's own hosts stay reachable with any account's key.
 
 ## On a registered host
 

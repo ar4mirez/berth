@@ -99,6 +99,16 @@ func (c *Client) FirewallDeny(ctx context.Context, org string, entries []string)
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/deny", nil, map[string]any{"entries": entries}, &out)
 }
 
+// FirewallNarrow is POST /v1/orgs/{org}/firewall/narrow: Narrow a running org's egress for a while (for one run in it): only the model provider's hosts and these entries are allowed, in place of its allowlist, whatever the allowlist or `fw off` says.
+func (c *Client) FirewallNarrow(ctx context.Context, org string, entries []string) (out mcpsrv.FirewallChanged, err error) {
+	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, map[string]any{"entries": entries}, &out)
+}
+
+// FirewallUnnarrow is DELETE /v1/orgs/{org}/firewall/narrow: Clear a running org's narrow list: its allowlist applies again.
+func (c *Client) FirewallUnnarrow(ctx context.Context, org string) (out mcpsrv.FirewallChanged, err error) {
+	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, nil, &out)
+}
+
 // ReposList is GET /v1/orgs/{org}/repos: An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered.
 func (c *Client) ReposList(ctx context.Context, org string) (out ops.Repos, err error) {
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/repos", nil, nil, &out)

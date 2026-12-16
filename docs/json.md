@@ -249,7 +249,8 @@ shows the same case as `(listed but missing)`.
   "org": "acme",
   "file": "/path/to/orgs/acme/config/firewall.txt",
   "entries": ["mode on", "@python", "pypi.org"],
-  "live": "on 159"
+  "live": "on 159",
+  "narrow": null
 }
 ```
 
@@ -257,6 +258,7 @@ shows the same case as `(listed but missing)`.
 - `live` is the running container's `/run/firewall.status` (`on <N>` or `off`). It's `unknown` if it can't be read,
   and `null` when the org is down. A note in parentheses follows when the list applied with a problem:
   `on 187 (1 skipped)`, `on 187 (dnsmasq isn't running, DNS not answering)`.
+- `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"provider": "anthropic", "entries": ["proxy.golang.org"]}`, and `live` then reads `on 2 narrowed`. It is `null` when there is none, or the org is down. A list the container can't read is `{"provider": "", "entries": []}`: nothing is allowed.
 - An empty allowlist is `"entries": []` with exit 0. The text output exits 1 in that case, as ccenv does.
 
 ## `berth.hosts/v1`: `host ls`

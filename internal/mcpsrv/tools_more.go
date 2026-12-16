@@ -96,6 +96,24 @@ func (s *server) moreTools() {
 				return FirewallChanged{Output: c.output(), Firewall: fw}, err
 			})
 	}
+	// The narrow list: admin, so the API's alone and no MCP server's. It isn't only a tightening: the
+	// list is the caller's to choose, and clearing it widens.
+	add(s, "firewall_narrow", "fw", "narrow", "Narrow a running org's egress for a while (for one run in it): only the model provider's hosts and these entries are allowed, in place of its allowlist, whatever the allowlist or `fw off` says. Connections the container has open to anywhere else stop working. It stays until firewall_unnarrow or until the container is recreated. Everything in the container is narrowed, people's sessions too. Only a successful answer means the org is narrowed: after a failure, don't run what has to be held back (the list may be partly in place: firewall_show says, firewall_unnarrow clears it).",
+		func(ctx context.Context, c *call, in fwEditArgs) (FirewallChanged, error) {
+			return c.fwEdit(ctx, "narrow", in)
+		})
+	add(s, "firewall_unnarrow", "fw", "unnarrow", "Clear a running org's narrow list: its allowlist applies again. Nothing restarts.",
+		func(ctx context.Context, c *call, in orgWrite) (FirewallChanged, error) {
+			b, o, err := c.at(ctx, in.Org)
+			if err != nil {
+				return FirewallChanged{}, err
+			}
+			if err := b.Fw(ctx, o, []string{"unnarrow"}); err != nil {
+				return FirewallChanged{Output: c.output()}, err
+			}
+			fw, err := ops.GetFirewall(ctx, b, o)
+			return FirewallChanged{Output: c.output(), Firewall: fw}, err
+		})
 	add(s, "packages_add", "pkg", "add", "Add system packages to an org's image, and build it. The org keeps running on its current image: the packages are there after its next restart.",
 		func(ctx context.Context, c *call, in pkgEditArgs) (PackagesChanged, error) {
 			return c.pkgEdit(ctx, "add", in)

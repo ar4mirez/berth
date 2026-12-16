@@ -84,7 +84,8 @@ func TestBerthJSONOutput(t *testing.T) {
     "@python",
     "pypi.org"
   ],
-  "live": null
+  "live": null,
+  "narrow": null
 }
 `
 	if r.Stdout != want {

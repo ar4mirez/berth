@@ -102,6 +102,24 @@ jobs:
             -e "PEER_IP=$peer" -e GATEWAY_PORT=8099 -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_egress.sh:/firewall_egress.sh:ro" --entrypoint bash berth-image-ci /firewall_egress.sh
           kill "$web"; docker rm -f berth-egress-peer >/dev/null; docker network rm berth-egress-ci >/dev/null
+      - name: firewall - a narrow list replaces the allowlist, cuts open connections, and fails closed
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); chmod 777 "$cfg"
+          docker network create berth-narrow-ci >/dev/null
+          # Two neighbours, one of them in the list; A also dials the org, as a terminal would.
+          peer() {  # peer <name> [docker run args]
+            local name=$1; shift
+            docker run -d --name "$name" --network berth-narrow-ci "$@" -v "$PWD/test/image/firewall_narrow_peer.js:/peer.js:ro" \
+              --entrypoint node berth-image-ci /peer.js >/dev/null
+            docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name"
+          }
+          a=$(peer berth-narrow-a -e TARGET=berth-narrow-org)
+          b=$(peer berth-narrow-b)
+          docker run --rm --name berth-narrow-org --network berth-narrow-ci --cap-add NET_ADMIN --cap-add NET_RAW \
+            -e "PEER_A=$a" -e "PEER_B=$b" -v "$cfg:/config" \
+            -v "$PWD/test/image/firewall_narrow.sh:/firewall_narrow.sh:ro" --entrypoint bash berth-image-ci /firewall_narrow.sh
+          docker rm -f berth-narrow-a berth-narrow-b >/dev/null; docker network rm berth-narrow-ci >/dev/null
       - name: firewall - an entry dnsmasq can't use is skipped, and DNS stays up (#104)
         run: |
           set -euo pipefail

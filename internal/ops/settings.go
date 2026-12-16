@@ -85,6 +85,31 @@ func FirewallLive(ctx context.Context, s System, org string) (live *string, text
 	return &v, strings.TrimRight(raw, "\n")
 }
 
+// Narrowed is whether a live status says a narrow list is in force: "on 4 narrowed …".
+func Narrowed(live string) bool {
+	f := strings.Fields(live)
+	return len(f) >= 3 && f[0] == "on" && f[2] == "narrowed"
+}
+
+// GetFirewallNarrow is the narrow list in the running container, when its live status says there is
+// one; else nil, without asking. A list that can't be read, or isn't one, has no provider and no
+// entries: the container allows nothing then.
+func GetFirewallNarrow(ctx context.Context, s System, org string, live *string) *FirewallNarrow {
+	if live == nil || !Narrowed(*live) {
+		return nil
+	}
+	out := &FirewallNarrow{Entries: []string{}}
+	raw, err := s.CaptureRaw(ctx, true, "docker", "exec", contract.Container(org), "cat", contract.FirewallNarrow)
+	ls := lines([]byte(raw))
+	if err != nil || len(ls) < 3 || strings.Contains(*live, "bad narrow list") {
+		return out
+	}
+	// The first line is the header, the second the provider's, the rest the entries.
+	out.Provider = strings.TrimPrefix(ls[1], "provider ")
+	out.Entries = append(out.Entries, ls[2:]...)
+	return out
+}
+
 // GetFirewall is `fw <org> show`: the allowlist and the live status.
 func GetFirewall(ctx context.Context, s System, org string) (Firewall, error) {
 	out, err := GetFirewallEntries(s, org)
@@ -92,6 +117,7 @@ func GetFirewall(ctx context.Context, s System, org string) (Firewall, error) {
 		return out, err
 	}
 	out.Live, _ = FirewallLive(ctx, s, org)
+	out.Narrow = GetFirewallNarrow(ctx, s, org, out.Live)
 	return out, nil
 }
 

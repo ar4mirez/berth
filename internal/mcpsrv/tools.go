@@ -97,7 +97,7 @@ type Recreated struct {
 	Image string `json:"image"`
 }
 
-// FirewallChanged is the result of firewall_allow and firewall_deny.
+// FirewallChanged is the result of the tools that change an org's firewall.
 type FirewallChanged struct {
 	Output string `json:"output"`
 	// Firewall is the allowlist after the change.

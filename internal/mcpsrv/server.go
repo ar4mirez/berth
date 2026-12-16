@@ -189,7 +189,11 @@ func register[In, Out any](s *server, spec Spec, description string, h func(ctx 
 	}}
 	switch {
 	case op.Admin:
-		tool.Description += " It can't be undone, or it handles a secret: needs a caller with the admin scope, and no MCP server offers it."
+		why := " It can't be undone, or it handles a secret"
+		if op.AdminWhy != "" {
+			why = " It " + op.AdminWhy
+		}
+		tool.Description += why + ": needs a caller with the admin scope, and no MCP server offers it."
 	case op.Restart != ops.Never:
 		tool.Description += " Restarts or stops the org's container, which stops the work running in it: needs the server started with --allow-restarts, and `confirm` set to the org's name."
 	case op.Access == ops.Write:
@@ -291,7 +295,7 @@ var destructive = map[string]bool{"repo_remove": true, "checkout_remove": true, 
 func allowed(name string, op ops.Op, in any, by Caller) error {
 	// What shows a secret needs the same caller as what takes one, though it changes nothing.
 	if op.Admin && !by.Admin {
-		return refused("%s can't be undone, or handles a secret, and this caller may not: it needs the admin scope: refused", name)
+		return refused("%s %s, and this caller may not: it needs the admin scope: refused", name, op.NeedsAdmin())
 	}
 	if op.Access == ops.Read {
 		return nil
