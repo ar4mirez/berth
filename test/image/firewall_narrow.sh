@@ -176,6 +176,20 @@ for damage in 'echo "not a host!" >> "$f"' 'sed -i 1d "$f"' ': > "$f"' 'rm "$f";
   inbound
 done
 
+step="a change that dies half way"
+rm -rf /var/lib/berth-firewall/narrow
+fw narrow example.com
+mkdir -p /tmp/broken; printf '#!/bin/sh\nexit 1\n' > /tmp/broken/ipset; chmod 755 /tmp/broken/ipset
+! PATH=/tmp/broken:$PATH init-firewall.sh narrow iana.org >/dev/null 2>&1 || fail "$step: narrow succeeded without ipset"
+status_is 'on 0 narrowed \(not applied yet\)'
+fw apply
+status_is 'on [0-9]+ narrowed'
+! PATH=/tmp/broken:$PATH init-firewall.sh unnarrow >/dev/null 2>&1 || fail "$step: unnarrow succeeded without ipset"
+status_is 'on 0 narrowed \(not applied yet\)'
+[ ! -e /var/lib/berth-firewall/narrow ] || fail "$step: the list is still there"
+fw narrow example.com "$PEER_B"
+status_is 'on [0-9]+ narrowed'
+
 step="cleared"
 list example.com iana.org "$PEER_A" "$PEER_B"
 fw unnarrow

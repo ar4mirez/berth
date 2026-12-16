@@ -131,9 +131,14 @@ case "$cmd" in
     install -d -m 755 "${NARROW%/*}"
     printf '%s\n' "$NARROW_HEADER" "provider $provider_spec" "$@" > "$NARROW.new"
     chmod 644 "$NARROW.new"
+    echo "on 0 narrowed (not applied yet)" > "$STATUS"   # what stays if this run dies half way
     [ ! -d "$NARROW" ] || rm -rf "$NARROW"
     mv -f "$NARROW.new" "$NARROW" ;;
-  unnarrow) rm -rf "$NARROW" ;;
+  unnarrow)
+    if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
+      echo "on 0 narrowed (not applied yet)" > "$STATUS"
+      rm -rf "$NARROW"
+    fi ;;
 esac
 # read_narrow: sets entries from the narrow list, @provider as the provider its second line names;
 # fails if it can't use all of it.
