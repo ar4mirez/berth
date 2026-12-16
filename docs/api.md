@@ -115,7 +115,7 @@ Each endpoint is one operation from berth's catalog, and the catalog decides wha
 | restarts a container | also needs the org's name again as `confirm` in the body, or it is refused (403) and says what would stop |
 | can't be undone (destroying an org) | also needs a caller that may do everything: the socket's owner, or a token with the `admin` scope |
 
-- **Narrowing an org's firewall needs the `admin` scope, and so does clearing it.** The list is the caller's to choose, so it can add a host as well as take hosts away, and it cuts the connections of everything in the container. `firewall.narrow` in the answer (and in `GET …/firewall`) is the list in force, or `null`. Run what must be held back only after a successful `POST …/firewall/narrow`. A caller with the `restart` scope can recreate the container, which drops the list.
+- **Narrowing an org's firewall needs the `admin` scope, and so does clearing it.** The list is the caller's to choose, so it can add a host as well as take hosts away, and it cuts the connections of everything in the container. Only the listed entries are allowed: the model provider too only with an `@provider` entry. `firewall.narrow` in the answer (and in `GET …/firewall`) is the list, or `null`; its `applied` is `false` while setting it hasn't finished. Run what must be held back only after a successful `POST …/firewall/narrow`. A caller with the `restart` scope can recreate the container, which drops the list.
 - **A secret is taken, and kept out of everything else.** A caller with the `admin` scope can set a variable, give
   an org its Claude token, or rotate a password; none of those values is ever in an operation's events or in the
   audit log, which has that it was set and not what to. Variables are listed by name. Two secrets are given
@@ -148,7 +148,7 @@ others take a JSON body.
 | `POST /v1/orgs/{org}/firewall/test` | Whether a running org can reach each host or URL now, tried from inside its container | read | `berth fw test` |
 | `POST /v1/orgs/{org}/firewall/allow` | Add entries to an org's egress allowlist | write | `berth fw allow` |
 | `POST /v1/orgs/{org}/firewall/deny` | Remove entries from an org's egress allowlist, exactly as written there | write | `berth fw deny` |
-| `POST /v1/orgs/{org}/firewall/narrow` | For a while, let a running org reach only the model provider and `entries`, cutting its other connections | admin | `berth fw narrow` |
+| `POST /v1/orgs/{org}/firewall/narrow` | For a while, let a running org reach only `entries` (`@provider`: the model provider), cutting its other connections | admin | `berth fw narrow` |
 | `DELETE /v1/orgs/{org}/firewall/narrow` | Clear the narrow list: the allowlist applies again | admin | `berth fw unnarrow` |
 | `GET /v1/orgs/{org}/repos` | An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered | read | `berth repo ls` |
 | `POST /v1/orgs/{org}/repos` | Register a repository for an org and clone it into /workspace | write | `berth repo add` |

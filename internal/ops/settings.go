@@ -98,7 +98,7 @@ func GetFirewallNarrow(ctx context.Context, s System, org string, live *string) 
 	if live == nil || !Narrowed(*live) {
 		return nil
 	}
-	out := &FirewallNarrow{Entries: []string{}}
+	out := &FirewallNarrow{Entries: []string{}, Applied: !strings.Contains(*live, "(not applied yet)")}
 	raw, err := s.CaptureRaw(ctx, true, "docker", "exec", contract.Container(org), "cat", contract.FirewallNarrow)
 	ls := lines([]byte(raw))
 	if err != nil || len(ls) < 3 || strings.Contains(*live, "bad narrow list") {

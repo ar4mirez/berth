@@ -86,7 +86,7 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		}
 		if live, text := ops.FirewallLive(ctx, a, o); live != nil {
 			fmt.Fprintln(a.Stdout, "live: "+text)
-			a.showNarrow(o, text, ops.GetFirewallNarrow(ctx, a, o, live))
+			a.showNarrow(o, ops.GetFirewallNarrow(ctx, a, o, live))
 		}
 		return nil
 	case "allow", "add":
@@ -152,7 +152,7 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		return a.fwApply(ctx, o)
 	case "narrow":
 		if len(args) == 0 {
-			return fmt.Errorf("usage: %s fw %s narrow <domain|ip|cidr|@preset>...", Tool, o) //nolint:staticcheck // as the other fw usage lines
+			return fmt.Errorf("usage: %s fw %s narrow <domain|ip|cidr|@preset|@provider>...", Tool, o) //nolint:staticcheck // as the other fw usage lines
 		}
 		if err := fwEntries(args); err != nil {
 			return err
@@ -269,11 +269,11 @@ func (a *App) fwUnnarrow(ctx context.Context, o string) error {
 }
 
 // showNarrow is what `fw show` adds for a narrowed org.
-func (a *App) showNarrow(o, live string, n *ops.FirewallNarrow) {
+func (a *App) showNarrow(o string, n *ops.FirewallNarrow) {
 	if n == nil {
 		return
 	}
-	if strings.Contains(live, "(not applied yet)") {
+	if !n.Applied {
 		sayf(a.Stdout, "NARROWING DID NOT FINISH: the rules from before may still be in force. Apply it with: %s fw %s reload\n", Tool, o)
 		return
 	}
@@ -281,7 +281,7 @@ func (a *App) showNarrow(o, live string, n *ops.FirewallNarrow) {
 		sayf(a.Stdout, "NARROWED: the narrow list can't be read, so nothing is allowed. Clear it with: %s fw %s unnarrow\n", Tool, o)
 		return
 	}
-	sayf(a.Stdout, "NARROWED: only these and the model provider's hosts (%s) are allowed, and the list above is ignored, until: %s fw %s unnarrow\n", n.Provider, Tool, o)
+	sayf(a.Stdout, "NARROWED: only these are allowed (@provider is %s), and the list above is ignored, until: %s fw %s unnarrow\n", n.Provider, Tool, o)
 	for _, e := range n.Entries {
 		fmt.Fprintln(a.Stdout, "  "+e) // as written: nothing in an entry is respelled
 	}

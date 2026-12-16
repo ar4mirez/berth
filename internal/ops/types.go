@@ -128,13 +128,16 @@ type Firewall struct {
 	Narrow *FirewallNarrow `json:"narrow"`
 }
 
-// FirewallNarrow is a narrow list: what the org may reach besides its model provider's hosts.
+// FirewallNarrow is a narrow list: all the org may reach.
 type FirewallNarrow struct {
-	// Provider is the list's provider line ("anthropic", "bedrock <region>", …): that provider's
-	// hosts stay allowed. "" when the list can't be read, and then nothing is allowed.
+	// Provider is the list's provider line ("anthropic", "bedrock <region>", …): the provider whose
+	// hosts an @provider entry allows. "" when the list can't be read, and then nothing is allowed.
 	Provider string `json:"provider"`
-	// Entries are its hosts, addresses and @presets, as they were given.
+	// Entries are its hosts, addresses, @presets and @provider, as they were given.
 	Entries []string `json:"entries"`
+	// Applied is false while setting the list hasn't finished: the rules from before may still be
+	// in force.
+	Applied bool `json:"applied"`
 }
 
 // Hosts is `berth host ls --output json` (#44).

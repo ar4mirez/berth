@@ -33,7 +33,7 @@ type fwTestArgs struct {
 
 type fwEditArgs struct {
 	Org     string   `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
-	Entries []string `json:"entries" jsonschema:"allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset"`
+	Entries []string `json:"entries" jsonschema:"allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset (narrow also takes @provider: the model provider's hosts)"`
 }
 
 func (a fwEditArgs) auditArgs() map[string]any {

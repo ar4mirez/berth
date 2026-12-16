@@ -14,7 +14,7 @@ func TestBerthFwNarrow(t *testing.T) {
 		return Rule{Bin: "docker", Match: `cat /run/firewall\.status$`, Stdout: line + "\n"}
 	}
 	narrowList := Rule{Bin: "docker", Match: `cat /var/lib/berth-firewall/narrow$`,
-		Stdout: "# berth fw narrow v1\nprovider bedrock eu-west-1\nexample.com\n@python\n"}
+		Stdout: "# berth fw narrow v1\nprovider bedrock eu-west-1\nexample.com\n@python\n@provider\n"}
 	script := `docker "exec" "claude-acme" "init-firewall.sh" `
 	for _, c := range []struct {
 		name   string
@@ -28,8 +28,8 @@ func TestBerthFwNarrow(t *testing.T) {
 		// unowned leaves the org as the fixture has it: managed by ccenv.
 		unowned bool
 	}{
-		{name: "narrow", args: []string{"fw", "acme", "narrow", "https://example.com:443/x", "@python", "10.0.0.0/8"}, files: owned,
-			rules: running("acme", status("on 4 narrowed")), ran: `"narrow" "example.com" "@python" "10.0.0.0/8"`},
+		{name: "narrow", args: []string{"fw", "acme", "narrow", "https://example.com:443/x", "@python", "10.0.0.0/8", "@provider"}, files: owned,
+			rules: running("acme", status("on 4 narrowed")), ran: `"narrow" "example.com" "@python" "10.0.0.0/8" "@provider"`},
 		{name: "narrow, something skipped", args: []string{"fw", "acme", "narrow", "example.com"}, files: owned,
 			rules: running("acme", status("on 0 narrowed (DNS not answering)"), Rule{Bin: "docker", Match: `init-firewall\.sh narrow`, Exit: 3}),
 			exit:  3, ran: `"narrow" "example.com"`},
@@ -44,7 +44,7 @@ func TestBerthFwNarrow(t *testing.T) {
 		{name: "narrow, an entry the firewall can't use", args: []string{"fw", "acme", "narrow", "example.com", "a b"}, files: owned,
 			rules: running("acme"), exit: 1, out: []string{"a b"}},
 		{name: "narrow, nothing", args: []string{"fw", "acme", "narrow"}, files: owned, rules: running("acme"),
-			exit: 1, out: []string{"fw acme narrow <domain|ip|cidr|@preset>..."}},
+			exit: 1, out: []string{"fw acme narrow <domain|ip|cidr|@preset|@provider>..."}},
 		{name: "narrow, ccenv's org", args: []string{"fw", "acme", "narrow", "example.com"}, files: twoOrgs, rules: running("acme"),
 			exit: 1, out: []string{"is managed by ccenv"}, unowned: true},
 		{name: "unnarrow", args: []string{"fw", "acme", "unnarrow"}, files: owned, rules: running("acme"), ran: `"unnarrow"`},
@@ -54,8 +54,8 @@ func TestBerthFwNarrow(t *testing.T) {
 			exit: 1, out: []string{"claude-acme is not running"}},
 		{name: "show, narrowed", args: []string{"fw", "acme", "show"}, files: owned,
 			rules: running("acme", status("on 4 narrowed"), narrowList),
-			out: []string{"live: on 4 narrowed", "NARROWED: only these and the model provider's hosts (bedrock eu-west-1)",
-				"  example.com\n  @python\n", "fw acme unnarrow"}},
+			out: []string{"live: on 4 narrowed", "NARROWED: only these are allowed (@provider is bedrock eu-west-1)",
+				"  example.com\n  @python\n  @provider\n", "fw acme unnarrow"}},
 		{name: "show, a list that can't be read", args: []string{"fw", "acme", "show"}, files: owned,
 			rules:  running("acme", status("on 0 narrowed (bad narrow list: nothing is allowed)"), narrowList),
 			out:    []string{"NARROWED: the narrow list can't be read, so nothing is allowed"},
@@ -68,7 +68,10 @@ func TestBerthFwNarrow(t *testing.T) {
 			out: []string{"live: on 42"}, silent: []string{"NARROWED"}},
 		{name: "show as JSON, narrowed", args: []string{"--output", "json", "fw", "acme", "show"}, files: owned,
 			rules: running("acme", status("on 4 narrowed"), narrowList),
-			out:   []string{`"provider": "bedrock eu-west-1"`, "\"entries\": [\n      \"example.com\",\n      \"@python\"\n    ]"}},
+			out:   []string{`"provider": "bedrock eu-west-1"`, "\"entries\": [\n      \"example.com\",\n      \"@python\",\n      \"@provider\"\n    ]", `"applied": true`}},
+		{name: "show as JSON, a narrow that didn't finish", args: []string{"--output", "json", "fw", "acme", "show"}, files: owned,
+			rules: running("acme", status("on 0 narrowed (not applied yet)"), narrowList),
+			out:   []string{`"applied": false`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

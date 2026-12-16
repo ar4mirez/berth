@@ -10,9 +10,9 @@
 # DNS doesn't answer (#98); anything else, not applied.
 #
 # A narrow list (`berth fw <org> narrow`) stands in for firewall.txt until it is cleared: what is
-# allowed is the model provider's hosts and the list's entries, nothing else, not even GitHub or npm,
-# whatever firewall.txt says (`mode off` included). The provider is the one firewall.txt named when
-# the list was set. Connections the container already has to anywhere else stop working at once. The
+# allowed is the list's entries, nothing else, not even GitHub, npm or the model provider, whatever
+# firewall.txt says (`mode off` included). An `@provider` entry allows the model provider's hosts: the
+# provider firewall.txt named when the list was set. Connections the container already has to anywhere else stop working at once. The
 # list is root's, in the container's own layer: it outlives the 5-minute refresh, a restart of the
 # container and whoever set it, and is gone when the container is recreated. A list that can't be
 # read, or has a line that can't be used, allows nothing at all.
@@ -77,10 +77,11 @@ fi
 IP_RE='^[0-9]+(\.[0-9]+){3}(/[0-9]+)?$'
 LABEL='[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?'
 NAME_RE="^(\\*\\.)?$LABEL(\\.$LABEL)*\$"
-# narrow_entry <entry>: whether a narrow list may hold it: the same forms, and only a preset this
-# image has.
+# narrow_entry <entry>: whether a narrow list may hold it: the same forms, @provider, and only a
+# preset this image has.
 narrow_entry() {
   case "$1" in
+    @provider) ;;
     @?*) [ -n "${PRESETS[${1#@}]:-}" ] ;;
     *) [[ "$1" =~ $IP_RE || "$1" =~ $NAME_RE ]] ;;
   esac
@@ -93,7 +94,7 @@ case "$cmd" in
     [ $# -gt 0 ] || usage
     # All or nothing: a list with an entry that can't be used changes nothing.
     for e in "$@"; do
-      narrow_entry "$e" || { echo "firewall: not narrowed: '$e' isn't a hostname, an IPv4 address or range, or a preset this image has" >&2; exit 1; }
+      narrow_entry "$e" || { echo "firewall: not narrowed: '$e' isn't a hostname, an IPv4 address or range, @provider, or a preset this image has" >&2; exit 1; }
     done ;;
   *) usage ;;
 esac
@@ -134,18 +135,23 @@ case "$cmd" in
     mv -f "$NARROW.new" "$NARROW" ;;
   unnarrow) rm -rf "$NARROW" ;;
 esac
-# read_narrow: sets entries and provider from the narrow list; fails if it can't use all of it.
+# read_narrow: sets entries from the narrow list, @provider as the provider its second line names;
+# fails if it can't use all of it.
 read_narrow() {
-  local line n=0 word pname pregion rest list=""
+  local line n=0 word pname pregion rest hosts="" list=""
   [ -f "$NARROW" ] && [ -r "$NARROW" ] || return 1
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     case $n in
       1) [ "$line" = "$NARROW_HEADER" ] || return 1 ;;
       2) read -r word pname pregion rest <<< "$line"
-         [ "$word" = provider ] && [ -z "$rest" ] && provider=$(provider_hosts "$pname" "$pregion") || return 1 ;;
+         [ "$word" = provider ] && [ -z "$rest" ] && hosts=$(provider_hosts "$pname" "$pregion") || return 1 ;;
       *) narrow_entry "$line" || return 1
-         case "$line" in @*) list+=" ${PRESETS[${line#@}]}" ;; *) list+=" $line" ;; esac ;;
+         case "$line" in
+           @provider) list+=" $hosts" ;;
+           @*) list+=" ${PRESETS[${line#@}]}" ;;
+           *) list+=" $line" ;;
+         esac ;;
     esac
   done < "$NARROW"
   [ $n -ge 3 ] || return 1
@@ -156,19 +162,14 @@ narrowed=""; narrow_bad=""
 if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
   narrowed=1; mode=on
   if ! read_narrow; then
-    narrow_bad=1; entries=""; provider=""
+    narrow_bad=1; entries=""
     echo "firewall: WARNING the narrow list $NARROW can't be used: nothing is allowed. Set it again with berth fw narrow, or clear it: berth fw unnarrow ${ORG:-<org>}" >&2
   fi
 fi
-entries+=" $provider"
+[ -n "$narrowed" ] || entries+=" $provider"
 # The sets the rules match. A narrow list has its own, so nothing allowed before it carries over.
 SET=allowed; DNS_SET=allowed-dns
 [ -z "$narrowed" ] || { SET=allowed-narrow; DNS_SET=allowed-narrow-dns; }
-# The name the DNS check asks under has to be one dnsmasq forwards: GitHub's (in BASE), or, with a
-# narrow list, the provider's first ("" when nothing is allowed, and there is nothing to ask).
-PROBE=github.com
-[ -z "$narrowed" ] || { set -- $provider; PROBE="${1:-}"; }
-
 skipped=(); dns_down=""
 skip() {  # skip <entry> <why>
   skipped+=("$1"); echo "firewall: skipping '$1': $2" >&2
@@ -182,6 +183,10 @@ for e in $entries; do
   else skip "$e" "not a hostname, an IPv4 address or range, or an @preset"
   fi
 done
+# The name the DNS check asks under has to be one dnsmasq forwards: GitHub's (in BASE), or, with a
+# narrow list, its first domain ("" when it has none, and there is nothing to ask).
+PROBE=github.com
+[ -z "$narrowed" ] || { PROBE="${domains[0]:-}"; PROBE="${PROBE#\*.}"; }
 
 # --- DNS (#1) ---------------------------------------------------------------------------------
 # dnsmasq, on 127.0.0.1, is the container's only resolver, and the only process that may ask the one
@@ -511,5 +516,5 @@ if [ -z "$narrowed" ]; then
 fi
 [ -n "$fresh" ] && [ -n "$dns_ok" ] && cp "$NARROW" "$NARROW_BUILT" 2>/dev/null || true
 only="nothing"
-[ -n "$narrow_bad" ] || only="$(tail -n +3 "$NARROW" | tr '\n' ' ')and the model provider's hosts"
+[ -n "$narrow_bad" ] || only="$(tail -n +3 "$NARROW" | paste -sd ' ')"
 finish "on $n narrowed" "NARROWED ($n allowlisted networks): only $only; firewall.txt is ignored until: berth fw unnarrow ${ORG:-<org>}"

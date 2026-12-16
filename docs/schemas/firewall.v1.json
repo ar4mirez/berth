@@ -22,6 +22,9 @@
     "narrow": {
       "additionalProperties": false,
       "properties": {
+        "applied": {
+          "type": "boolean"
+        },
         "entries": {
           "items": {
             "type": "string"
@@ -34,7 +37,8 @@
       },
       "required": [
         "provider",
-        "entries"
+        "entries",
+        "applied"
       ],
       "type": [
         "object",

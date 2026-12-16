@@ -46,7 +46,7 @@ berth fw [flags]
 * [berth fw allow](berth_fw_allow.md)	 - add entries to the allowlist
 * [berth fw deny](berth_fw_deny.md)	 - remove entries from the allowlist
 * [berth fw edit](berth_fw_edit.md)	 - edit the allowlist in $EDITOR, then apply it
-* [berth fw narrow](berth_fw_narrow.md)	 - for a while, allow only these and the model provider (open connections elsewhere are cut)
+* [berth fw narrow](berth_fw_narrow.md)	 - for a while, allow only these (@provider: the model provider; open connections elsewhere are cut)
 * [berth fw off](berth_fw_off.md)	 - turn the firewall off: the org can reach anything
 * [berth fw on](berth_fw_on.md)	 - turn the firewall on
 * [berth fw presets](berth_fw_presets.md)	 - the presets allow takes (@python, @node, …)

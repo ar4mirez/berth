@@ -242,7 +242,7 @@
       <!-- Firewall -->
       <section x-show="shows('firewall')">
         <p class="muted">Live: <strong x-text="fwLive"></strong></p>
-        <p x-show="fwNarrow"><strong>Narrowed:</strong> <span x-text="fwNarrow"></span>. The entries below are ignored until <code>berth fw unnarrow</code>.</p>
+        <p x-show="fwNarrow"><strong>Narrow list:</strong> <span x-text="fwNarrow"></span>. The entries below are ignored until <code>berth fw unnarrow</code>.</p>
         <div class="actions" x-show="server.writes">
           <button type="button" @click="firewall('on')">Turn on</button>
           <button type="button" class="danger" @click="firewall('off')">Turn off</button>

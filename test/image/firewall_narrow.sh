@@ -67,7 +67,9 @@ for _ in $(seq 1 30); do [ ! -s /tmp/inbound ] || break; sleep 1; done
 open http://example.com http://iana.org http://github.com http://registry.npmjs.org "http://$PEER_A:8001" "http://$PEER_B:8001"
 iana=$(n dig +short +time=3 +tries=2 A iana.org | grep -m1 -E '^[0-9.]+$')
 github=$(n dig +short +time=3 +tries=2 A github.com | grep -m1 -E '^[0-9.]+$')
-by_address iana.org "$iana" && by_address github.com "$github" || fail "$step: addresses don't answer"
+anthropic=$(n dig +short +time=3 +tries=2 A api.anthropic.com | grep -m1 -E '^[0-9.]+$')
+by_address iana.org "$iana" && by_address github.com "$github" && by_address api.anthropic.com "$anthropic" \
+  || fail "$step: addresses don't answer"
 keep a "$PEER_A"
 keep b "$PEER_B"
 alive a; alive b
@@ -79,10 +81,12 @@ grep -q 'NARROWED' /tmp/out || fail "$step: $(cat /tmp/out)"
 cut_off a
 alive b
 shut "http://$PEER_A:8001"
-open "http://$PEER_B:8001" http://example.com http://api.anthropic.com
-refused iana.org github.com registry.npmjs.org api.github.com "berth-unlisted-$RANDOM.example.org"
+open "http://$PEER_B:8001" http://example.com
+refused iana.org github.com registry.npmjs.org api.github.com api.anthropic.com "berth-unlisted-$RANDOM.example.org"
+shut http://api.anthropic.com
 ! by_address iana.org "$iana" || fail "$step: an allowlisted address outside the list answers"
 ! by_address github.com "$github" || fail "$step: GitHub answers by address"
+! by_address api.anthropic.com "$anthropic" || fail "$step: the model provider answers by address without @provider"
 inbound
 # The list is root's: node can read it, and nothing more.
 [ "$(stat -c '%U %a' /var/lib/berth-firewall/narrow)" = "root 644" ] || fail "$step: the list is $(stat -c '%U %a' /var/lib/berth-firewall/narrow)"
@@ -128,7 +132,7 @@ open http://deb.debian.org
 step="narrowed while DNS is down"
 upstream=$(awk '/^nameserver/ {print $2; exit}' /run/resolv.conf.upstream)
 iptables -I OUTPUT 1 -d "$upstream" -j DROP   # ahead of the script's chain, and left there by it
-rc=0; init-firewall.sh narrow "$PEER_B" >/tmp/out 2>/tmp/err || rc=$?
+rc=0; init-firewall.sh narrow "$PEER_B" example.com >/tmp/out 2>/tmp/err || rc=$?
 [ "$rc" = 3 ] || fail "$step: exit $rc: $(cat /tmp/err)"
 status_is 'on 1 narrowed \(DNS not answering\)'
 open "http://$PEER_B:8001"
@@ -136,11 +140,20 @@ open "http://$PEER_B:8001"
 iptables -D OUTPUT -d "$upstream" -j DROP
 fw apply
 status_is 'on [0-9]+ narrowed'
-open http://api.anthropic.com
+open http://example.com
+refused api.anthropic.com
+
+step="the model provider, named"
+list example.com
+fw narrow example.com @provider
+status_is 'on [0-9]+ narrowed'
+open http://example.com http://api.anthropic.com
+by_address api.anthropic.com "$anthropic" || fail "$step: the model provider doesn't answer by address"
+refused iana.org github.com
 
 step="the provider the list was set with"
 printf 'mode on\nprovider openrouter\n' > /config/firewall.txt
-fw narrow example.com
+fw narrow example.com @provider
 open http://openrouter.ai
 refused api.anthropic.com
 list example.com
@@ -178,7 +191,7 @@ printf 'mode off\n' > /config/firewall.txt
 fw apply
 keep c "$PEER_A"
 fw narrow "$PEER_B"
-status_is 'on [0-9]+ narrowed'
+status_is 'on [0-9]+ narrowed'   # addresses alone: no name to ask DNS under, and no DNS failure
 cut_off c
 shut "http://$PEER_A:8001" http://example.com
 open "http://$PEER_B:8001"

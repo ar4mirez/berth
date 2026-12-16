@@ -326,8 +326,8 @@ func layout(root *cobra.Command) {
 	fv("off", "<org>", "turn the firewall off: the org can reach anything", 0, org1, "berth fw off acme")
 	fv("edit", "<org>", "edit the allowlist in $EDITOR, then apply it", 0, org1, "berth fw edit acme")
 	fv("reload", "<org>", "resolve the allowlist again (a host's addresses changed)", 0, org1, "berth fw reload acme")
-	fv("narrow", "<org> <domain|ip|cidr|@preset>...", "for a while, allow only these and the model provider (open connections elsewhere are cut)", -1, presets,
-		"berth fw narrow acme proxy.golang.org", "berth fw narrow acme @python pypi.org")
+	fv("narrow", "<org> <domain|ip|cidr|@preset|@provider>...", "for a while, allow only these (@provider: the model provider; open connections elsewhere are cut)", -1, presets,
+		"berth fw narrow acme proxy.golang.org", "berth fw narrow acme @provider @python pypi.org")
 	fv("unnarrow", "<org>", "clear the narrow list: the allowlist applies again", 0, org1, "berth fw unnarrow acme")
 	fv("presets", "<org>", "the presets allow takes (@python, @node, …)", 0, org1, "berth fw presets acme")
 	fv("test", "<org> [host...]", "check from inside the org which hosts it can reach", -1, org1, "berth fw test acme", "berth fw test acme pypi.org")

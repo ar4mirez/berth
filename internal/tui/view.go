@@ -213,11 +213,14 @@ func (m *Model) detailView() (body, keys string) {
 		}
 		b.WriteString("  live: " + live + "\n\n")
 		if n := d.Firewall.Narrow; n != nil {
-			only := "nothing is allowed: the narrow list can't be read"
-			if len(n.Entries) > 0 {
-				only = "only the model provider's hosts and " + strings.Join(n.Entries, " ")
+			switch {
+			case !n.Applied:
+				b.WriteString("  NARROWING DID NOT FINISH: the rules from before may still be in force. Apply it with: berth fw " + m.open + " reload\n\n")
+			case len(n.Entries) == 0:
+				b.WriteString("  NARROWED: nothing is allowed: the narrow list can't be read. The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
+			default:
+				b.WriteString("  NARROWED: only " + strings.Join(n.Entries, " ") + " (@provider is " + n.Provider + "). The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
 			}
-			b.WriteString("  NARROWED: " + only + ". The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
 		}
 		rows := [][]string{{"ENTRY"}}
 		for _, e := range d.Firewall.Entries {

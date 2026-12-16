@@ -6,23 +6,23 @@ title: berth fw narrow
 
 ## berth fw narrow
 
-for a while, allow only these and the model provider (open connections elsewhere are cut)
+for a while, allow only these (@provider: the model provider; open connections elsewhere are cut)
 
 ### Synopsis
 
-for a while, allow only these and the model provider (open connections elsewhere are cut)
+for a while, allow only these (@provider: the model provider; open connections elsewhere are cut)
 
 Docs: https://ar4mirez.github.io/berth/reference/commands/berth_fw_narrow/
 
 ```
-berth fw narrow <org> <domain|ip|cidr|@preset>... [flags]
+berth fw narrow <org> <domain|ip|cidr|@preset|@provider>... [flags]
 ```
 
 ### Examples
 
 ```
   berth fw narrow acme proxy.golang.org
-  berth fw narrow acme @python pypi.org
+  berth fw narrow acme @provider @python pypi.org
 ```
 
 ### Options

@@ -28,6 +28,7 @@ type fake struct {
 	handoffs []string
 	invoked  []string // every operation Invoke was asked for, with its arguments
 	fail     error
+	narrow   *ops.FirewallNarrow // the org's narrow list, if any
 }
 
 func ip(n int) *int { return &n }
@@ -55,7 +56,7 @@ func (f *fake) Detail(_ context.Context, org string) Detail {
 	return Detail{Org: org, Errs: map[string]error{},
 		Info: ops.Info{Org: org, Container: "claude-" + org, State: "running", RemoteURL: "https://claude.ai/code?environment=env_x",
 			Address: "100.64.0.7", SSHPort: ip(2201), TTYDPort: ip(7701), User: "node", SSHHost: "100.64.0.7", GitPublicKey: "ssh-ed25519 AAAAC3Nza… claude-acme"},
-		Firewall: ops.Firewall{Org: org, Entries: []string{"mode on", "@python", "pypi.org", "10.0.0.0/8"}, Live: &live},
+		Firewall: ops.Firewall{Org: org, Entries: []string{"mode on", "@python", "pypi.org", "10.0.0.0/8"}, Live: &live, Narrow: f.narrow},
 		Repos: ops.Repos{Org: org, Repos: []ops.Repo{
 			{Dir: "app", Repo: "github.com/acme/app", Branch: "main", State: "cloned"},
 			{Dir: "notes", Local: true, State: "cloned"},
@@ -182,6 +183,30 @@ func TestViews(t *testing.T) {
 		}
 		if n := strings.Count(m.View(), "\n") + 1; n != 14 {
 			t.Errorf("%d lines in a terminal of 14", n)
+		}
+	}
+}
+
+// TestNarrowView: the firewall tab says a narrow list is in force only when it is: one whose setting
+// didn't finish may leave the wider rules from before in force.
+func TestNarrowView(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		narrow    *ops.FirewallNarrow
+		want, not string
+	}{
+		{"in force", &ops.FirewallNarrow{Provider: "anthropic", Entries: []string{"pypi.org", "@provider"}, Applied: true},
+			"NARROWED: only pypi.org @provider (@provider is anthropic)", "DID NOT FINISH"},
+		{"not finished", &ops.FirewallNarrow{Provider: "anthropic", Entries: []string{"pypi.org"}},
+			"NARROWING DID NOT FINISH", "NARROWED"},
+		{"can't be read", &ops.FirewallNarrow{Entries: []string{}, Applied: true},
+			"NARROWED: nothing is allowed", "NARROWED: only"},
+	} {
+		m := dash(t, &fake{narrow: c.narrow}, 200, 24)
+		press(m, "enter", "2")
+		v := m.View()
+		if !strings.Contains(v, c.want) || strings.Contains(v, c.not) {
+			t.Errorf("%s: want %q and no %q in\n%s", c.name, c.want, c.not, v)
 		}
 	}
 }

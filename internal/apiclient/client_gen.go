@@ -99,7 +99,7 @@ func (c *Client) FirewallDeny(ctx context.Context, org string, entries []string)
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/deny", nil, map[string]any{"entries": entries}, &out)
 }
 
-// FirewallNarrow is POST /v1/orgs/{org}/firewall/narrow: Narrow a running org's egress for a while (for one run in it): only the model provider's hosts and these entries are allowed, in place of its allowlist, whatever the allowlist or `fw off` says.
+// FirewallNarrow is POST /v1/orgs/{org}/firewall/narrow: Narrow a running org's egress for a while (for one run in it): only these entries are allowed, in place of its allowlist (not GitHub, npm or the model provider unless listed: `@provider` is the model provider's hosts), whatever the allowlist or `fw off` says.
 func (c *Client) FirewallNarrow(ctx context.Context, org string, entries []string) (out mcpsrv.FirewallChanged, err error) {
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, map[string]any{"entries": entries}, &out)
 }

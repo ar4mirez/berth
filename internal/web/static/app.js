@@ -515,8 +515,9 @@ function app() {
     get fwNarrow() {
       const n = this.detail.firewall && this.detail.firewall.narrow
       if (!n) return ''
+      if (!n.applied) return 'not finished, so the rules from before may still be in force (berth fw reload applies it)'
       if (!n.entries.length) return "nothing is allowed: the narrow list can't be read"
-      return "only the model provider's hosts and " + n.entries.join(' ')
+      return 'only ' + n.entries.join(' ') + ' (@provider is ' + n.provider + ')'
     },
 
     get fwEntries() {
