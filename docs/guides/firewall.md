@@ -70,7 +70,7 @@ firewall: WARNING skipped (see above): web-git-*.example.app. Remove each with: 
 
 Names resolve through a resolver inside the container (dnsmasq), and only it may ask the one Docker gave the container.
 It forwards a name only when the allowlist has it, or a domain above it, and adds each answer to the allowlist as it
-goes. Every other name is **refused** inside the container, so a lookup can't carry data out; DNS to any other resolver
+goes. Every other name is **refused** inside the container, so a lookup of an unlisted name can't carry data out; DNS to any other resolver
 is refused too. A program sees a refused name as one that doesn't resolve (`Could not resolve host`,
 `Temporary failure in name resolution`).
 
@@ -80,7 +80,7 @@ is refused too. A program sees a refused name as one that doesn't resolve (`Coul
   `ghcr.io` (in `@docker`) or a `github.io` site has to be listed.
 - **Refused lookups** are logged in the container, readable by root only:
   `docker exec claude-acme cat /var/log/berth/dns-refused.log` on the host.
-- **A listed domain covers every name under it**, so those lookups reach that domain's nameservers.
+- **A listed domain covers every name under it**, so those lookups reach that domain's nameservers, and can carry data to them.
 - With `berth fw off acme`, every name resolves.
 
 Each time the list is applied, berth checks that a lookup still gets an answer: it asks a few times, the last
@@ -108,8 +108,9 @@ host the [host guard](../hosts.md#the-host-guard) still blocks the host, whateve
 ## The model provider
 
 Anthropic's endpoints are allowed unless the file has a `provider` line. With one, that provider's endpoints replace
-Anthropic's; GitHub and npm stay. Nothing on the list takes writes from anyone: `sentry.io` and `statsig.com` are not
-on it, and Claude Code's error reporting is turned off in the image instead. `berth org create --profile` writes it ([Profiles](profiles.md)); you can also add it with
+Anthropic's; GitHub and npm stay. `sentry.io` and `statsig.com` are not on it, because
+they take writes from anyone, with no account; Claude Code's error reporting is turned off in the image instead. GitHub
+and npm still take writes from anyone who has an account of their own. `berth org create --profile` writes it ([Profiles](profiles.md)); you can also add it with
 `berth fw edit acme`.
 
 | Line | Allowed |

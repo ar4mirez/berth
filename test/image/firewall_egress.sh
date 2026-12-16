@@ -31,6 +31,21 @@ grep -qE "^[0-9T:+-]+ A $secret\$" "$log" || fail "the refusal isn't logged: $(t
 if grep -q 'example\.com$' "$log"; then fail "a listed name is logged as refused: $(cat "$log")"; fi
 if n cat "$log" >/dev/null 2>&1; then fail "node can read the refused lookups"; fi
 
+# --- DNS: a stalled log reader costs log lines, not lookups --------------------------------------
+reader=$(pgrep -P "$(cat /run/dnsmasq.pid)" -x bash | head -1)
+[ -n "$reader" ] || fail "no log reader under dnsmasq"
+kill -STOP "$reader"
+flood=(); for i in $(seq 1 2000); do flood+=("berth-flood-$i.example.org"); done
+timeout 60 runuser -u node -- dig +time=1 +tries=1 "${flood[@]}" >/dev/null 2>&1 || true
+out=$(n dig +time=3 +tries=1 example.com 2>&1 || true)
+kill -CONT "$reader"
+[ "$(status_of "$out")" = NOERROR ] || fail "DNS stopped while its log reader was stalled: $out"
+for _ in $(seq 1 50); do
+  n dig +time=1 +tries=1 example.com >/dev/null 2>&1 || true
+  grep -q 'log entries lost' /var/log/berth/dnsmasq.log 2>/dev/null && break; sleep 0.2
+done
+grep -q 'log entries lost' /var/log/berth/dnsmasq.log || fail "the flood didn't fill the log pipe: $(tail -5 /var/log/berth/dnsmasq.log 2>&1)"
+
 # --- DNS: only dnsmasq may ask Docker's resolver, and no other resolver is asked ----------------
 for who in n ""; do   # node, then root: neither is dnsmasq's user
   for proto in "" +tcp; do
@@ -69,8 +84,6 @@ for h in sentry.io o1.ingest.sentry.io statsig.com api.statsig.com; do
   out=$(n dig +time=3 +tries=1 "$h" 2>&1 || true)
   [ "$(status_of "$out")" = REFUSED ] || fail "$h still resolves: $out"
 done
-jq -e '.env.DISABLE_ERROR_REPORTING == "1"' /etc/claude-code/managed-settings.json >/dev/null \
-  || fail "Claude Code's error reporting isn't turned off"
 
 # --- the bridge: not the gateway, not a neighbour, unless the list says so -----------------------
 ! reaches "http://$gw:$GATEWAY_PORT/" || fail "the bridge gateway $gw is reachable"
@@ -108,6 +121,7 @@ http.createServer((req, res) => {
   });
 }).listen(8787, '127.0.0.1');
 JS
+mark=$(wc -l < "$log")
 node /tmp/api.js & stub=$!
 sleep 1
 out=$(cd /tmp && n env ANTHROPIC_BASE_URL=http://127.0.0.1:8787 ANTHROPIC_API_KEY=sk-ant-api03-stub \
@@ -117,6 +131,11 @@ kill "$stub"
 # And against the real API, with a key it doesn't know: the refusal is the API's own.
 out=$(cd /tmp && n env ANTHROPIC_API_KEY=sk-ant-api03-not-a-key timeout 120 claude -p 'say ok' </dev/null 2>&1 || true)
 grep -qiE 'invalid (x-)?api[ -]key|authentication_error|401' <<<"$out" || fail "claude didn't reach the API: $out"
+# Its error reporting is off: neither run looked up the hosts that took anyone's writes.
+sleep 1
+if tail -n +$((mark + 1)) "$log" | grep -E ' ([^ ]+\.)?(sentry\.io|statsig\.com)$'; then
+  fail "Claude Code looked up a removed telemetry host"
+fi
 
 # --- off means off, and on closes it again -------------------------------------------------------
 printf 'mode off\nexample.com\n' > /config/firewall.txt

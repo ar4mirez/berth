@@ -18,8 +18,9 @@ STATUS=/run/firewall.status
 BASE="registry.npmjs.org
 github.com githubusercontent.com
 api.github.com raw.githubusercontent.com objects.githubusercontent.com codeload.github.com uploads.github.com"
-# Nothing here takes writes from anyone: Claude Code's error reporting is off in the image instead
-# (managed-settings.json).
+# sentry.io and statsig.com are not here: they take writes from anyone, with no account, and Claude
+# Code's error reporting is off in the image instead (managed-settings.json). GitHub and npm still
+# take writes from anyone who has an account of their own.
 ANTHROPIC="api.anthropic.com console.anthropic.com statsig.anthropic.com mcp-proxy.anthropic.com
 claude.ai claude.com platform.claude.com downloads.claude.ai frame.claudeusercontent.com"
 # provider_hosts <name> [region]: a provider's endpoints; fails for an unknown name or missing region.
@@ -108,7 +109,8 @@ done
 # dnsmasq, on 127.0.0.1, is the container's only resolver, and the only process that may ask the one
 # Docker gave the container (the rules below; 127.0.0.11 on a compose network), which is saved once
 # per container. It forwards the allowlisted names and what is under them, and nothing else: any
-# other name is REFUSED and never leaves the container, so it can't carry data out. Refused lookups
+# other name is REFUSED and never leaves the container, so it can't carry data out. A name under a
+# listed one is still forwarded, to that domain's nameservers. Refused lookups
 # are logged for root only. For a forwarded name it adds each answer's IPs to the "allowed-dns" set
 # before returning the answer, so a connection that follows a lookup is never blocked by an IP the
 # one-shot resolution below didn't see (rotating pools, CDNs). `mode off` forwards every name.
@@ -216,12 +218,15 @@ dns_log() {
 }
 # dns_start: start dnsmasq on the config in place, and wait until it answers. It runs in the
 # foreground (-k), so that its log can be a pipe to dns_log; in its own session, with none of the
-# caller's files, so `docker exec … apply` ends and the apply lock (9) isn't kept.
+# caller's files, so `docker exec … apply` ends and the apply lock (9) isn't kept. The log pipe is
+# non-blocking, so when dns_log falls behind dnsmasq drops log lines, not lookups (log-async doesn't
+# apply to a log facility).
 dns_start() {
   local pid
   install -d -m 700 "$DNS_LOG"
   ( exec 9>&- </dev/null >/dev/null 2>&1
-    exec setsid dnsmasq --conf-file="$1" --pid-file=/run/dnsmasq.pid --user="$DNS_USER" --group="$DNS_USER" \
+    exec setsid perl -MFcntl -e 'fcntl(STDERR, F_SETFL, fcntl(STDERR, F_GETFL, 0) | O_NONBLOCK) or die "$!"; exec @ARGV or die "$!"' \
+      dnsmasq --conf-file="$1" --pid-file=/run/dnsmasq.pid --user="$DNS_USER" --group="$DNS_USER" \
       --keep-in-foreground --log-facility=- 2> >(dns_log) ) &
   pid=$!
   for _ in $(seq 1 30); do
