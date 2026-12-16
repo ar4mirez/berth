@@ -1,9 +1,11 @@
 // Package mirror is berth-egress's package mirror: the one component that org containers in mirror
-// mode can reach for Go modules (with the checksum database), npm and PyPI, so that those
-// registries leave their allowlist (docs/guides/mirror.md).
+// mode can reach for Go modules (with the checksum database), npm, PyPI, crates.io, rubygems.org and
+// the toolchain downloads mise needs, so that those hosts leave their allowlist
+// (docs/guides/mirror.md).
 //
 // It is an HTTP server with a fixed set of upstreams. It serves GET and HEAD only, forwards nothing
-// of a request but the path it has validated (no query, header, cookie or body), follows a redirect
+// of a request but the path it has validated (no header, cookie or body, and no query but the page
+// number of one kind of list), follows a redirect
 // only back to an upstream it knows, and keeps what it fetched in a cache keyed by the whole
 // upstream URL. Go modules are checked against the checksum database before they are kept or served,
 // as the go command checks them; PyPI files against the hash in their address.
@@ -24,10 +26,21 @@ import (
 
 // Path prefixes under which each ecosystem is served.
 const (
-	GoPath   = "/go"
-	NPMPath  = "/npm"
-	PyPIPath = "/pypi"
-	Health   = "/healthz"
+	GoPath     = "/go"
+	NPMPath    = "/npm"
+	PyPIPath   = "/pypi"
+	CratesPath = "/crates"
+	GemsPath   = "/rubygems"
+	// Toolchains: Node.js, Go and Rust distributions, GitHub release files and mise's lists.
+	NodeDistPath     = "/nodejs"
+	NodeMuslPath     = "/nodejs-unofficial"
+	GoDistPath       = "/godl"
+	RubyDistPath     = "/ruby"
+	RustPath         = "/rust"
+	ReleasePath      = "/github"
+	MiseVersionsPath = "/mise-versions"
+	SigstorePath     = "/sigstore-tuf"
+	Health           = "/healthz"
 )
 
 // listTTL is how long a document that can change (a version list, a package's metadata) is served
@@ -45,6 +58,19 @@ type Upstreams struct {
 	NPM     string // the npm registry
 	PyPI    string // PyPI, whose simple index is under /simple/
 	Files   string // PyPI's files
+
+	CratesIndex  string // crates.io's sparse index
+	Crates       string // crate files, under /crates/
+	Gems         string // rubygems.org
+	NodeDist     string // Node.js releases
+	NodeMusl     string // Node.js's unofficial builds (musl), which `mise lock` reads the checksums of
+	RubyDist     string // Ruby's source releases
+	GoDist       string // Go distributions
+	Rust         string // Rust's dist/ and rustup/
+	GitHub       string // GitHub, for the release files of releaseRepos
+	MiseVersions string // mise's version and release lists
+	Sigstore     string // Sigstore's TUF repository: the keys mise checks signatures with
+
 	// SumDBKey is the checksum database's verifier key.
 	SumDBKey string
 	// Redirects are the other places an upstream may redirect to, as URL prefixes ending in "/".
@@ -61,8 +87,26 @@ func Public() Upstreams {
 		PyPI:     "https://pypi.org",
 		Files:    "https://files.pythonhosted.org",
 		SumDBKey: "sum.golang.org+033de0ae+Ac4zctda0e5eza+HJyk9SxEdh+s3Ux18htTTAD8OuAn8",
-		// Large module zips (a Go toolchain) are served from the proxy's bucket.
-		Redirects: []string{"https://storage.googleapis.com/proxy-golang-org-prod/"},
+
+		CratesIndex:  "https://index.crates.io",
+		Crates:       "https://static.crates.io",
+		Gems:         "https://rubygems.org",
+		NodeDist:     "https://nodejs.org/dist",
+		NodeMusl:     "https://unofficial-builds.nodejs.org/download/release",
+		RubyDist:     "https://cache.ruby-lang.org/pub/ruby",
+		GoDist:       "https://dl.google.com/go",
+		Rust:         "https://static.rust-lang.org",
+		GitHub:       "https://github.com",
+		MiseVersions: "https://mise-versions.jdx.dev",
+		Sigstore:     "https://tuf-repo-cdn.sigstore.dev",
+
+		// Large module zips (a Go toolchain) are served from the proxy's bucket, and GitHub's
+		// release files from its asset hosts.
+		Redirects: []string{
+			"https://storage.googleapis.com/proxy-golang-org-prod/",
+			"https://release-assets.githubusercontent.com/",
+			"https://objects.githubusercontent.com/",
+		},
 	}
 }
 
@@ -129,10 +173,20 @@ func New(c Config) (*Server, error) {
 	return s, nil
 }
 
-// redirectPrefixes are the URLs a redirect may lead to.
+// redirectPrefixes are the URLs a redirect may lead to. Of GitHub, only the release files of
+// releaseRepos: the rest of it is not the mirror's to read.
 func redirectPrefixes(u Upstreams) ([]*url.URL, error) {
+	all := []string{u.GoProxy, u.SumDB, u.NPM, u.PyPI, u.Files, u.CratesIndex, u.Crates, u.Gems, u.NodeDist, u.GoDist, u.Rust, u.MiseVersions, u.Sigstore, u.NodeMusl, u.RubyDist}
+	if u.GitHub != "" {
+		for _, repo := range releaseRepos {
+			all = append(all, u.GitHub+"/"+repo+"/releases/download")
+		}
+	}
 	var out []*url.URL
-	for _, p := range append([]string{u.GoProxy, u.SumDB, u.NPM, u.PyPI, u.Files}, u.Redirects...) {
+	for _, p := range append(all, u.Redirects...) {
+		if p == "" {
+			continue
+		}
 		x, err := url.Parse(strings.TrimSuffix(p, "/") + "/")
 		if err != nil {
 			return nil, fmt.Errorf("upstream %q: %w", p, err)
@@ -184,7 +238,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, PyPIPath+"/"):
 		s.servePyPI(w, r, strings.TrimPrefix(p, PyPIPath+"/"))
 	default:
-		s.refuse(w, r, http.StatusNotFound, "the mirror serves "+GoPath+"/, "+NPMPath+"/ and "+PyPIPath+"/")
+		for _, e := range []struct {
+			prefix string
+			serve  func(http.ResponseWriter, *http.Request, string)
+		}{
+			{CratesPath, s.serveCrates},
+			{GemsPath, s.serveGems},
+			{NodeDistPath, s.serveNodeDist},
+			{NodeMuslPath, s.serveNodeMusl},
+			{GoDistPath, s.serveGoDist},
+			{RubyDistPath, s.serveRubyDist},
+			{RustPath, s.serveRust},
+			{ReleasePath, s.serveRelease},
+			{MiseVersionsPath, s.serveMiseVersions},
+			{SigstorePath, s.serveSigstore},
+		} {
+			if rest, found := strings.CutPrefix(p, e.prefix+"/"); found {
+				e.serve(w, r, rest)
+				return
+			}
+		}
+		s.refuse(w, r, http.StatusNotFound, "not a path the mirror serves (docs/guides/mirror.md)")
 	}
 }
 

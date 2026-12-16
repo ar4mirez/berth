@@ -259,7 +259,8 @@ func TestMirrorFailsClosed(t *testing.T) {
 func TestFwMirror(t *testing.T) {
 	ctx := context.Background()
 	a, e, out := mirrorApp(t, "")
-	firewall := "# registry.npmjs.org\n@node\nregistry.npmjs.org\n*.npmjs.org\npythonhosted.org\nexample.com\nnotpypi.org\n10.0.0.0/8\n"
+	// registry.yarnpkg.com stays: yarn 1 goes on fetching its tarballs there.
+	firewall := "# registry.npmjs.org\n@node\nregistry.npmjs.org\n*.npmjs.org\npythonhosted.org\nexample.com\nnotpypi.org\nregistry.yarnpkg.com\nstatic.crates.io\nrubygems.org\n10.0.0.0/8\n"
 	path := filepath.Join(a.Orgs.Dir, "t-acme", "config", "firewall.txt")
 	if err := os.WriteFile(path, []byte(firewall), 0o600); err != nil {
 		t.Fatal(err)
@@ -274,7 +275,7 @@ func TestFwMirror(t *testing.T) {
 	if err := a.Fw(ctx, "t-acme", []string{"mirror", "on"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Nothing was restarted", "berth fw t-acme deny registry.npmjs.org '*.npmjs.org' pythonhosted.org\n"} {
+	for _, want := range []string{"Nothing was restarted", "berth fw t-acme deny registry.npmjs.org '*.npmjs.org' pythonhosted.org static.crates.io rubygems.org\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("on: %q lacks %q", out.String(), want)
 		}

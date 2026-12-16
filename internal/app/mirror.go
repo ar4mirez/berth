@@ -17,8 +17,8 @@ import (
 )
 
 // The package mirror (docs/guides/mirror.md; berth-only). An org in mirror mode (org.env's
-// BERTH_MIRROR=on) takes its Go modules, npm and PyPI packages from berth-mirror, one container per
-// engine host, so those registries leave its allowlist. The setting is saved by `fw mirror on|off`
+// BERTH_MIRROR=on) takes its packages (Go modules, npm, PyPI, crates, gems) and the toolchains mise
+// installs from berth-mirror, one container per engine host, so those registries leave its allowlist. The setting is saved by `fw mirror on|off`
 // and taken at the org's next up or restart, like any other setting of its container:
 // config/mirror says what the running container was made with.
 //
@@ -31,8 +31,10 @@ const mirrorSpecLabel = "berth.mirror"
 
 // mirroredHosts are the registries the mirror serves. init-firewall.sh leaves them out of its own
 // lists for an org in mirror mode; what firewall.txt names itself stays until its owner removes it.
-var mirroredHosts = []string{"registry.npmjs.org", "registry.yarnpkg.com", "proxy.golang.org", "sum.golang.org",
-	"pypi.org", "files.pythonhosted.org"}
+// registry.yarnpkg.com isn't one: yarn 1 goes on fetching its tarballs there.
+var mirroredHosts = []string{"registry.npmjs.org", "proxy.golang.org", "sum.golang.org",
+	"pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io",
+	"rubygems.org", "index.rubygems.org"}
 
 // mirrorWanted is whether o's next start is in mirror mode. A value that is neither is an error:
 // guessing would give the org more, or less, than its owner asked for.

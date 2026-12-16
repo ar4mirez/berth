@@ -9,11 +9,21 @@ import (
 
 // The npm registry, under NPMPath: package metadata and tarballs.
 //
-// npm gets the metadata as it is, so its tarball addresses stay the registry's: npm records those
-// in package-lock.json and fetches them from the registry it is configured with
-// (replace-registry-host), which is the mirror. A lockfile made through the mirror is the one made
-// without it. Other clients (pnpm) fetch the address the metadata names, so for them it is
-// rewritten to the mirror's: pnpm leaves such an address out of its lockfile.
+// What a client is told a tarball's address is depends on what it then writes in its lockfile: a
+// lockfile made through the mirror is the one made without it.
+//
+//   - npm gets the metadata as it is. It records the registry's addresses in package-lock.json and
+//     fetches them from the registry it is configured with (replace-registry-host): the mirror.
+//   - Bun gets no address. It then builds one from the registry it is configured with, and records
+//     the empty one in bun.lock that stands for the default registry.
+//   - Yarn 1 records the address it is given and fetches exactly that, then and at every later
+//     install, so it gets registry.yarnpkg.com's: its tarballs don't come through the mirror, and
+//     the org has to allow that host.
+//   - Others (pnpm, Yarn 2 and later, corepack) get the mirror's, and leave it out of their
+//     lockfiles.
+
+// yarnRegistry is the registry yarn 1 uses when it isn't told of another.
+const yarnRegistry = "https://registry.yarnpkg.com"
 
 // npmEscapes are what npm percent-encodes: the slash of a scoped name (and, by some clients, its @).
 var npmEscapes = map[string]byte{"%2f": '/', "%40": '@'}
@@ -89,16 +99,23 @@ func (s *Server) serveNPM(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 }
 
-// serveMetadata answers with a package's metadata, its tarball addresses the mirror's for a client
-// that isn't npm.
+// serveMetadata answers with a package's metadata, its tarball addresses as the client needs them.
 func (s *Server) serveMetadata(w http.ResponseWriter, r *http.Request, d document) {
 	if strings.HasPrefix(r.UserAgent(), "npm/") || !hostHeader.MatchString(r.Host) {
 		s.serve(w, r, d)
 		return
 	}
+	to := `"tarball":"http://` + r.Host + NPMPath + "/"
+	switch {
+	case strings.HasPrefix(r.UserAgent(), "Bun/"):
+		// The address moves to a field nobody reads.
+		to = `"tarball":"","x-tarball":"`
+	case strings.HasPrefix(r.UserAgent(), "yarn/1."):
+		to = `"tarball":"` + yarnRegistry + "/"
+	}
 	s.serveRewritten(w, r, d, func(doc []byte, _ string) ([]byte, error) {
 		// The registry's JSON is compact, and a quote inside a string is escaped, so this matches
 		// the tarball fields and nothing else.
-		return bytes.ReplaceAll(doc, []byte(`"tarball":"`+s.up.NPM+"/"), []byte(`"tarball":"http://`+r.Host+NPMPath+"/")), nil
+		return bytes.ReplaceAll(doc, []byte(`"tarball":"`+s.up.NPM+"/"), []byte(to)), nil
 	})
 }

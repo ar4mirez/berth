@@ -28,8 +28,17 @@ fi
 # --- The package mirror (berth fw <org> mirror on): its address is the host's, in /config/mirror ----
 # Copied where node can read it; mirror-env.sh points the package clients at it, for what starts
 # below, and every shell and `docker exec` of berth's sources it too.
+# cargo and gem are told in a file: cargo's in /, above every working directory and CARGO_HOME, so a
+# project's own .cargo/config.toml wins. Both are the container's own, gone with mirror mode.
+rm -f /etc/claude-env/gemrc /.cargo/config.toml
 if [ -f /config/mirror ]; then
   install -m 644 /config/mirror /etc/claude-env/mirror
+  mirror=$(head -n 1 /etc/claude-env/mirror)
+  printf -- '---\n:sources:\n- %s/rubygems/\n' "$mirror" > /etc/claude-env/gemrc
+  install -d -m 755 /.cargo
+  printf '[source.crates-io]\nreplace-with = "berth-mirror"\n\n[source.berth-mirror]\nregistry = "sparse+%s/crates/index/"\n' \
+    "$mirror" > /.cargo/config.toml
+  chmod 644 /etc/claude-env/gemrc /.cargo/config.toml
 else
   rm -f /etc/claude-env/mirror
 fi

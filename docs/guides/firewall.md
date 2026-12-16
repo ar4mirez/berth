@@ -24,7 +24,7 @@ berth fw mirror acme on                     # packages from berth's mirror, from
 
 New orgs start with `@mise @python @go @rust @ruby`, which cover toolchain downloads and the usual package registries.
 
-In [mirror mode](mirror.md) an org takes Go modules, npm and PyPI packages from berth's package mirror: npm's registry is no longer always allowed, and `@node`, `@python` and `@go` allow the mirror in place of those registries.
+In [mirror mode](mirror.md) an org takes packages (Go modules, npm, PyPI, crates, gems) and the toolchains mise installs from berth's mirror: npm's registry is no longer always allowed, `@node`, `@python`, `@ruby` and `@rust` allow the mirror in place of their hosts, and `@go` and `@mise` drop the ones the mirror serves.
 
 ## When something is blocked
 

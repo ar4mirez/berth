@@ -147,7 +147,10 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(g.Close)
 
 	u := Upstreams{GoProxy: g.URL + "/goproxy", SumDB: g.URL + "/sumdb", NPM: g.URL + "/npmjs", PyPI: g.URL + "/pypiorg",
-		Files: g.URL + "/pythonhosted", SumDBKey: vkey, Redirects: []string{g.URL + "/bucket/"}}
+		Files: g.URL + "/pythonhosted", SumDBKey: vkey, Redirects: []string{g.URL + "/bucket/"},
+		CratesIndex: g.URL + "/cratesindex", Crates: g.URL + "/cratesfiles", Gems: g.URL + "/gemsorg",
+		NodeDist: g.URL + "/nodedist", NodeMusl: g.URL + "/nodemusl", RubyDist: g.URL + "/rubydist", GoDist: g.URL + "/godist",
+		Rust: g.URL + "/rustlang", GitHub: g.URL + "/githubcom", MiseVersions: g.URL + "/miseversions", Sigstore: g.URL + "/tuf"}
 	f.m, err = New(Config{Cache: f.cache, Upstreams: u})
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +266,8 @@ func TestTraversalAndEncodedSeparatorsAreRefused(t *testing.T) {
 		"/pypi/files/packages/aa/bb/" + strings.Repeat("c", 60) + "/..%2f..%2fx",
 		"/pypi/files/packages/../../simple/six/",
 		"/pypi/files/https://example.com/x",
-		"/pypi/pypi/six/json",
+		"/pypi/pypi/six/1.0/json",
+		"/pypi/pypi/..%2f..%2fsimple/json",
 		"/https://registry.npmjs.org/left-pad",
 		"//example.com/left-pad",
 	} {
@@ -303,15 +307,20 @@ func TestRedirects(t *testing.T) {
 	}
 }
 
-func TestPublicUpstreamsAreTheFiveRegistries(t *testing.T) {
+func TestPublicUpstreamsAreFixed(t *testing.T) {
 	u := Public()
-	got := []string{u.GoProxy, u.SumDB, u.NPM, u.PyPI, u.Files}
-	want := []string{"https://proxy.golang.org", "https://sum.golang.org", "https://registry.npmjs.org", "https://pypi.org", "https://files.pythonhosted.org"}
+	got := []string{u.GoProxy, u.SumDB, u.NPM, u.PyPI, u.Files, u.CratesIndex, u.Crates, u.Gems,
+		u.NodeDist, u.NodeMusl, u.RubyDist, u.GoDist, u.Rust, u.GitHub, u.MiseVersions, u.Sigstore}
+	want := []string{"https://proxy.golang.org", "https://sum.golang.org", "https://registry.npmjs.org", "https://pypi.org", "https://files.pythonhosted.org",
+		"https://index.crates.io", "https://static.crates.io", "https://rubygems.org",
+		"https://nodejs.org/dist", "https://unofficial-builds.nodejs.org/download/release", "https://cache.ruby-lang.org/pub/ruby",
+		"https://dl.google.com/go", "https://static.rust-lang.org", "https://github.com", "https://mise-versions.jdx.dev", "https://tuf-repo-cdn.sigstore.dev"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("upstreams %v, want %v", got, want)
 	}
-	if len(u.Redirects) != 1 || u.Redirects[0] != "https://storage.googleapis.com/proxy-golang-org-prod/" {
-		t.Errorf("redirects %v: only the Go proxy's own bucket", u.Redirects)
+	redirects := "https://storage.googleapis.com/proxy-golang-org-prod/ https://release-assets.githubusercontent.com/ https://objects.githubusercontent.com/"
+	if got := strings.Join(u.Redirects, " "); got != redirects {
+		t.Errorf("redirects %s: only the Go proxy's bucket and GitHub's release files", got)
 	}
 }
 
@@ -409,6 +418,18 @@ func TestNPM(t *testing.T) {
 	want := `"tarball":"` + f.url + `/npm/@acme/widgets/-/widgets-1.0.0.tgz"`
 	if r.status != http.StatusOK || !strings.Contains(r.body, want) {
 		t.Errorf("pnpm: %d %q, want %s", r.status, r.body, want)
+	}
+	// Yarn 1 records the address it is given, so it gets the one it records without the mirror.
+	r = f.get(t, "/npm/@acme%2fwidgets", "User-Agent", "yarn/1.22.22 npm/? node/v26", "Accept", npmInstall)
+	want = `"tarball":"https://registry.yarnpkg.com/@acme/widgets/-/widgets-1.0.0.tgz"`
+	if r.status != http.StatusOK || !strings.Contains(r.body, want) {
+		t.Errorf("yarn 1: %d %q, want %s", r.status, r.body, want)
+	}
+	// Bun records "" for the default registry, and builds the address from the one it is given.
+	r = f.get(t, "/npm/@acme%2fwidgets", "User-Agent", "Bun/1.4.5", "Accept", npmInstall)
+	want = `"dist":{"tarball":"","x-tarball":"@acme/widgets/-/widgets-1.0.0.tgz"}`
+	if r.status != http.StatusOK || !strings.Contains(r.body, want) || !json.Valid([]byte(r.body)) {
+		t.Errorf("bun: %d %q, want %s", r.status, r.body, want)
 	}
 	// What is cached is the registry's own, whoever asked first.
 	if r := f.get(t, "/npm/@acme%2Fwidgets", "User-Agent", "npm/11.0.0", "Accept", npmInstall); r.body != doc {
