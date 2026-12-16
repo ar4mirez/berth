@@ -96,7 +96,7 @@ func TestMirrorAttach(t *testing.T) {
 		return strings.TrimSpace(docker(t, "inspect", "-f", "{{.Id}}", contract.MirrorContainer))
 	}
 
-	must("init", o, "--name", "Test User", "--email", "test@example.com")
+	must("org", "create", o, "--name", "Test User", "--email", "test@example.com")
 	must("fw", o, "mirror", "on")
 	must("up", o)
 	if !attached() {
