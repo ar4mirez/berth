@@ -2729,7 +2729,7 @@
         "x-berth-operation": "repo checkouts/rm"
       },
       "put": {
-        "description": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, and may use one relay remote. Applied by a running org within 30s; nothing restarts. Changes the org: needs the server started with --allow-writes.",
+        "description": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay. Applied by a running org within 30s; nothing restarts. Changes the org: needs the server started with --allow-writes.",
         "operationId": "checkout_set",
         "parameters": [
           {
@@ -2758,7 +2758,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "relay": {
-                    "description": "the relay program's absolute path in the container: the checkouts' remote may be ext::\u003crelay\u003e git-relay \u003csocket_dir\u003e/\u003csocket\u003e %S, and no other ext:: remote",
+                    "description": "the relay program's absolute path in the container, which the orchestrator makes the checkouts' origin with: ext::\u003crelay\u003e git-relay \u003csocket_dir\u003e/\u003csocket\u003e %S",
                     "type": "string"
                   },
                   "repo": {
@@ -2888,8 +2888,8 @@
             "description": "The operation failed."
           }
         },
-        "summary": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, and may use one relay remote",
-        "x-berth-about": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, and may use one relay remote. Applied by a running org within 30s; nothing restarts.",
+        "summary": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay",
+        "x-berth-about": "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay. Applied by a running org within 30s; nothing restarts.",
         "x-berth-access": "write",
         "x-berth-operation": "repo checkouts/add"
       }

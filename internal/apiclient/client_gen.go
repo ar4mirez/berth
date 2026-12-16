@@ -119,7 +119,7 @@ func (c *Client) CheckoutsList(ctx context.Context, org string) (out ops.Checkou
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/checkouts", nil, nil, &out)
 }
 
-// CheckoutSet is PUT /v1/orgs/{org}/checkouts/{prefix}: Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, and may use one relay remote.
+// CheckoutSet is PUT /v1/orgs/{org}/checkouts/{prefix}: Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay.
 func (c *Client) CheckoutSet(ctx context.Context, org string, prefix string, repo string, relay string, socketDir string) (out ops.CheckoutDoc, err error) {
 	return out, c.do(ctx, "PUT", "/v1/orgs/"+url.PathEscape(org)+"/checkouts/"+url.PathEscape(prefix), nil, map[string]any{"repo": repo, "relay": relay, "socket_dir": socketDir}, &out)
 }

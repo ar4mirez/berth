@@ -602,13 +602,6 @@ func (a *App) repoAdopt(ctx context.Context, o, f string, args []string) error {
 			if q == "" {
 				return &Exit{Code: 2}
 			}
-			if a.managedCheckout(o, a.readEntries(f), n) {
-				if err := a.Host.FS.Rename(q, src); err != nil {
-					return err
-				}
-				sayf(a.Stdout, "Restored %s from quarantine (a managed checkout: its prefix allows it)\n", n)
-				continue
-			}
 			url, ok := a.adoptURL(ctx, q)
 			if !ok {
 				sayf(a.Stdout, "skip %s: not a git repo\n", n)

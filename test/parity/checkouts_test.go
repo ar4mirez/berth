@@ -112,6 +112,29 @@ func TestCheckoutsCommand(t *testing.T) {
 		t.Errorf("adopt: exit %d\n%s%s", r.Exit, r.Stdout, r.Stderr)
 	}
 
+	// Only a real folder is a managed checkout, as for the sweep: a link or a file with such a name is
+	// listed by the audit and handled by adopt like any other name, and adopt restores nothing from
+	// quarantine just because its name has a prefix.
+	odd := merge(checkoutOrg, map[string]File{
+		"state/orgs/acme/workspace/runner-1-link":    {Link: "app"},
+		"state/orgs/acme/workspace/runner-1-file":    {Content: "x"},
+		"state/orgs/acme/quarantine/runner-1-9.2026": {Dir: true},
+	})
+	r = run(t, raw, Scenario{Args: []string{"repo", "audit", "acme"}, Files: odd})
+	listed, _, _ = strings.Cut(r.Stdout[strings.Index(r.Stdout, ": ")+1:], "\n")
+	if names := strings.Fields(listed); r.Exit != 0 || !slices.Contains(names, "runner-1-link") || !slices.Contains(names, "runner-1-file") || slices.Contains(names, "runner-1-0") {
+		t.Errorf("audit of a link and a file: exit %d\n%s%s", r.Exit, r.Stdout, r.Stderr)
+	}
+	r = run(t, raw, Scenario{Args: []string{"repo", "adopt", "acme", "--all"}, Files: odd})
+	if r.Exit != 0 || !strings.Contains(r.Stdout, "runner-1-link") || !strings.Contains(r.Stdout, "skip runner-1-file: not a git repo") || strings.Contains(r.Stdout, "runner-1-0") {
+		t.Errorf("adopt --all: exit %d\n%s%s", r.Exit, r.Stdout, r.Stderr)
+	}
+	r = run(t, raw, Scenario{Args: []string{"repo", "adopt", "acme", "runner-1-9"}, Files: odd})
+	if r.Exit != 0 || strings.Contains(r.Stdout, "managed checkout") || treeLine(r, "state/orgs/acme/workspace/runner-1-9") != "" ||
+		treeLine(r, "state/orgs/acme/quarantine/runner-1-9.2026") == "" {
+		t.Errorf("adopt from quarantine: exit %d\n%s%s", r.Exit, r.Stdout, r.Stderr)
+	}
+
 	// Unregistering the repo says its checkouts allow nothing now.
 	r = run(t, raw, Scenario{Args: []string{"repo", "rm", "acme", "app"}, Files: checkoutOrg})
 	if r.Exit != 0 || !strings.Contains(r.Stdout, "The managed checkouts /workspace/runner-1-* are of github.com/acme/app, which isn't registered") {

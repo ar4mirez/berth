@@ -83,8 +83,9 @@ berth repo checkouts acme rm runner-1a2b3c-               # its folders are then
 ```
 
 - Folders named `runner-1a2b3c-…` may stay in `/workspace`, and Claude may work in them.
-- Their remote may be `ext::/usr/local/bin/runner git-relay /run/berth-mounts/runner/<socket> %S`, and no other `ext::`
-  remote. The socket directory must be in one of the org's socket mounts.
+- The tool makes each checkout itself, with `ext::/usr/local/bin/runner git-relay /run/berth-mounts/runner/<socket> %S` as
+  origin and `protocol.ext.allow=always` in the checkout's config. Claude then uses ordinary git in it (`git push origin
+  HEAD`); a command that names `ext::` is still refused. The socket directory must be in one of the org's socket mounts.
 - The relay program is its path inside the container. For a [pinned tool](tools.md) that path has the version in it,
   so register it again after pinning a new version: the same prefix replaces its entry.
 - A running org applies a change within 30 seconds, and nothing restarts. Its container must run an image that has

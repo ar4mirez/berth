@@ -31,7 +31,7 @@ type ManagedCheckout struct {
 	// Repo is the registered repo the folders are checkouts of, as host/path.
 	Repo string `json:"repo"`
 	// Relay is the relay program's path in the container, and SocketDir the directory of its
-	// sockets: a checkout's remote may be "ext::<relay> git-relay <socket_dir>/<socket> %S".
+	// sockets: the orchestrator makes a checkout's origin "ext::<relay> git-relay <socket_dir>/<socket> %S".
 	Relay     string `json:"relay"`
 	SocketDir string `json:"socket_dir"`
 	// Active is false while the repo isn't registered: the prefix then allows nothing.

@@ -132,7 +132,7 @@ func audit(s System, org string, entries []repopolicy.Entry) (RepoAudit, error) 
 	}
 	ws, checkouts := path.Join(s.OrgsDir(), org, "workspace"), readCheckouts(s, org)
 	for _, n := range workspaceGlob(s, ws) {
-		if n != ".claude" && !registered[n] && (!repopolicy.ManagedDir(entries, checkouts, n) || !s.IsDir(path.Join(ws, n))) {
+		if n != ".claude" && !registered[n] && (!repopolicy.ManagedDir(entries, checkouts, n) || !s.RealDir(path.Join(ws, n))) {
 			a.Unregistered = append(a.Unregistered, n)
 		}
 	}

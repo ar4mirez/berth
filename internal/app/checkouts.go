@@ -170,10 +170,12 @@ func (a *App) checkoutRm(ctx context.Context, o, prefix string) error {
 	return nil
 }
 
-// managedCheckout reports whether the workspace folder name is a managed checkout of the org's.
+// managedCheckout reports whether the workspace entry name is a managed checkout of the org's: a
+// real folder (not a symlink, as repo_sweep requires) whose name a bound prefix allows.
 func (a *App) managedCheckout(o string, repos []repopolicy.Entry, name string) bool {
 	data, err := a.Host.FS.ReadFile(ops.CheckoutsFile(a, o))
-	return err == nil && repopolicy.ManagedDir(repos, repopolicy.Checkouts(data), name)
+	return err == nil && repopolicy.ManagedDir(repos, repopolicy.Checkouts(data), name) &&
+		a.RealDir(path.Join(a.Orgs.Dir, o, "workspace", name))
 }
 
 // noteUnboundCheckouts says which managed checkouts allow nothing since the registry went from

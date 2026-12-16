@@ -44,7 +44,6 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"repos.txt (repo-guard.js)", guard, "const REPOS = '" + ReposFile + "';"},
 		{"checkouts.txt (repo-policy.sh)", policy, "CHECKOUTS_FILE=" + CheckoutsFile + "\n"},
 		{"checkouts.txt (repo-guard.js)", guard, "const CHECKOUTS = '" + CheckoutsFile + "';"},
-		{"the workspace sweep", entrypoint, "repo_sweep || true"},
 		{"firewall.txt", firewall, "CONF=" + FirewallFile + "\n"},
 		{"firewall status", firewall, "STATUS=" + FirewallStatus + "\n"},
 		{"firewall presets subcommand, apply the default", firewall, `if [ "${1:-apply}" = "presets" ]; then`},

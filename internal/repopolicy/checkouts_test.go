@@ -248,8 +248,9 @@ func TestGuardAllowsManagedCheckouts(t *testing.T) {
 	}
 }
 
-// TestGuardRelayRemote: the declared relay is the only ext:: remote, only in a managed checkout bound
-// to it, and only as a command of its own.
+// TestGuardRelayRemote: the orchestrator makes each checkout with its relay as origin, from its own
+// process. In a managed checkout ordinary git by remote name is allowed; outside one it is refused;
+// and a command that names an ext:: URL is refused everywhere, in any form.
 func TestGuardRelayRemote(t *testing.T) {
 	if !need(t, "node") {
 		return
@@ -258,47 +259,35 @@ func TestGuardRelayRemote(t *testing.T) {
 	at := func(d string) string { return g.ws + "/" + d }
 	declared := "ext::" + relay + " git-relay " + sockets + "/app.git %S"
 	q := "'" + declared + "'"
-	for _, c := range []struct {
-		cwd, command, want string
-	}{
-		{"runner-1a2b-1", "git remote set-url origin " + q, ""},
-		{"runner-1a2b-1", `git remote add relay "` + declared + `"`, ""},
-		{"runner-1a2b-1", "git remote set-url --push origin " + q, ""},
-		{"app", "git -C " + at("runner-1a2b-1") + " remote set-url origin " + q, ""},
-		{"app", "git -C ../runner-1a2b-1 remote set-url origin " + q, "deny"}, // no ".." in -C
-
-		// Not in a checkout bound to this relay.
-		{"app", "git remote set-url origin " + q, "deny"},
-		{"runner-1a2b-kept", "git remote set-url origin " + q, "deny"}, // a registered repo's folder
-		{"runner-1a2b-link", "git remote set-url origin " + q, "deny"}, // a link to one
-		{"runner-1a2b-1", "git -C " + at("app") + " remote set-url origin " + q, "deny"},
-		{"runner-1a2b-1", "git -C " + at("runner-1a2b-link") + " remote set-url origin " + q, "deny"},
-
-		// Not on its own.
-		{"runner-1a2b-1", "cd " + at("app") + " && git remote set-url origin " + q, "deny"},
-		{"runner-1a2b-1", "git remote set-url origin " + q + "; git -C " + at("app") + " push", "deny"},
-		{"runner-1a2b-1", "git remote set-url origin " + q + "\ngit remote add x 'ext::sh -c id'", "deny"},
-		{"runner-1a2b-1", "git -c protocol.ext.allow=always remote add x " + q, "deny"},
-		{"runner-1a2b-1", "GIT_SSH=x git remote set-url origin " + q, "deny"},
-		{"runner-1a2b-1", "git fetch " + q, "deny"},
-		{"runner-1a2b-1", "git clone " + q + " x", "deny"},
-		{"runner-1a2b-1", "git remote set-url origin " + declared, "deny"}, // unquoted
-
-		// Not the declared relay.
-		{"runner-1a2b-1", "git remote add x 'ext::sh -c id'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::/bin/sh git-relay " + sockets + "/app.git %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " git-relay /tmp/app.git %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " git-relay " + sockets + "/../x %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " git-relay " + sockets + "/sub/app.git %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " git-relay " + sockets + "/$(id) %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " other " + sockets + "/app.git %S'", "deny"},
-		{"runner-1a2b-1", "git remote add x 'ext::" + relay + " git-relay " + sockets + "/app.git %S --flag'", "deny"},
-		{"runner-1a2b-1", "git remote add x https://github.com/globex/unregistered", "deny"},
-		{"runner-1a2b-1", "git remote add x file:///tmp/x", "deny"},
-		{"runner-1a2b-1", "git remote add x https://github.com/acme/app", ""}, // as anywhere
+	ordinary := []string{"git status", "git diff", "git commit -am wip", "git fetch origin", "git pull origin main", "git push origin HEAD"}
+	for _, command := range ordinary {
+		for dir, want := range map[string]string{
+			"runner-1a2b-1":  "",
+			"runner-1a2b-c7": "",
+			"runner-9999-1":  "deny", // no such prefix
+			"other-1":        "deny", // its repo isn't registered
+		} {
+			if got := g.hook(t, "enforce", "Bash", at(dir), map[string]string{"command": command}); got != want {
+				t.Errorf("in %s: %q: %q, want %q", dir, command, got, want)
+			}
+		}
+	}
+	for _, command := range []string{
+		"git remote set-url origin " + q,
+		`git remote add relay "` + declared + `"`,
+		"git remote set-url --push origin " + q,
+		"git -C " + at("runner-1a2b-1") + " remote set-url origin " + q,
+		"git remote set-url origin " + declared,
+		"git fetch " + q,
+		"git push " + q + " HEAD",
+		"git clone " + q + " x",
+		"git -c protocol.ext.allow=always clone --quiet -c protocol.ext.allow=always -- " + q + " " + at("runner-1a2b-2"),
+		"git remote add x 'ext::sh -c id'",
 	} {
-		if got := g.hook(t, "enforce", "Bash", at(c.cwd), map[string]string{"command": c.command}); got != c.want {
-			t.Errorf("in %s: %q: %q, want %q", c.cwd, c.command, got, c.want)
+		for _, dir := range []string{"runner-1a2b-1", "app"} {
+			if got := g.hook(t, "enforce", "Bash", at(dir), map[string]string{"command": command}); got != "deny" {
+				t.Errorf("in %s: %q: %q, want deny", dir, command, got)
+			}
 		}
 	}
 	// warn and off are as before: warn says so and lets it run, off says nothing.
@@ -309,11 +298,9 @@ func TestGuardRelayRemote(t *testing.T) {
 	if got := g.hook(t, "off", "Bash", at("runner-1a2b-1"), arbitrary); got != "" {
 		t.Errorf("off: %q", got)
 	}
-	// With no registration, the relay is refused everywhere and the folder isn't a repo.
+	// With no registration, the folder isn't a repo.
 	none := newGuardRun(t, checkoutRepos, "")
-	for _, command := range []string{"ls", "git remote set-url origin " + q} {
-		if got := none.hook(t, "enforce", "Bash", none.ws+"/runner-1a2b-1", map[string]string{"command": command}); got != "deny" {
-			t.Errorf("with no checkouts.txt: %q: %q, want deny", command, got)
-		}
+	if got := none.hook(t, "enforce", "Bash", none.ws+"/runner-1a2b-1", map[string]string{"command": "git push origin HEAD"}); got != "deny" {
+		t.Errorf("with no checkouts.txt: %q, want deny", got)
 	}
 }

@@ -15,7 +15,7 @@ type checkoutSetArgs struct {
 	Org       string `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
 	Prefix    string `json:"prefix" jsonschema:"what the folders' names under /workspace start with, ending in '-' (as in runner-1a2b3c-)"`
 	Repo      string `json:"repo" jsonschema:"the repo the folders are checkouts of, already registered for the org: owner/repo, or a git URL"`
-	Relay     string `json:"relay" jsonschema:"the relay program's absolute path in the container: the checkouts' remote may be ext::<relay> git-relay <socket_dir>/<socket> %S, and no other ext:: remote"`
+	Relay     string `json:"relay" jsonschema:"the relay program's absolute path in the container, which the orchestrator makes the checkouts' origin with: ext::<relay> git-relay <socket_dir>/<socket> %S"`
 	SocketDir string `json:"socket_dir" jsonschema:"the directory of the relay's sockets in the container, in one of the org's socket mounts under /run/berth-mounts/"`
 }
 
@@ -43,7 +43,7 @@ func (s *server) checkoutTools() {
 			out.Org = in.Org
 			return out, err
 		})
-	add(s, "checkout_set", "repo", "checkouts/add", "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, and may use one relay remote. Applied by a running org within 30s; nothing restarts.",
+	add(s, "checkout_set", "repo", "checkouts/add", "Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay. Applied by a running org within 30s; nothing restarts.",
 		func(ctx context.Context, c *call, in checkoutSetArgs) (ops.CheckoutDoc, error) {
 			b, o, err := c.at(ctx, in.Org)
 			if err != nil {

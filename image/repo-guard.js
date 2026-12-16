@@ -46,29 +46,6 @@ function checkouts(file = CHECKOUTS) {
       !c.program.startsWith('/workspace/') && !c.program.startsWith('/tmp/') && c.socketDir.startsWith('/run/berth-mounts/'));
 }
 
-// A managed checkout's declared relay: ext::<program> git-relay <socket dir>/<socket> %S, exactly.
-function isRelay(url, c) {
-  const head = `ext::${c.program} git-relay ${c.socketDir}/`, tail = ' %S';
-  if (!url.startsWith(head) || !url.endsWith(tail)) return false;
-  const name = url.slice(head.length, -tail.length);
-  return NAME_RE.test(name) && name !== '.' && name !== '..';
-}
-
-// The one ext:: command let through, and only as the whole command: pointing a remote of a managed
-// checkout at its relay. Nothing may be chained to it or expanded in it.
-const RELAY_CMD = /^[ \t]*git(?:[ \t]+-C[ \t]+([A-Za-z0-9._\/-]+))?[ \t]+remote[ \t]+(?:add|set-url(?:[ \t]+--push)?)[ \t]+[A-Za-z0-9_][A-Za-z0-9._\/-]*[ \t]+(['"])(ext::[^'"]*)\2[ \t]*$/;
-
-function relayRemote(cmd, cwd, ws, checkoutsFor) {
-  const m = RELAY_CMD.exec(cmd);
-  if (!m) return false;
-  const at = m[1] || '.';
-  if (at.split('/').includes('..')) return false;
-  let dir;
-  try { dir = fs.realpathSync(path.resolve(cwd, at)); } catch { return false; }   // where git really works
-  if (!dir.startsWith(ws + '/')) return false;
-  return checkoutsFor(dir.slice(ws.length + 1).split('/')[0]).some((c) => isRelay(m[3], c));
-}
-
 // canon(ref, host) -> 'host/path', or '' if ref isn't an acceptable repo. The rules are in
 // docs/repo-policy.md, and testdata/canon.tsv pins them for this, repo-policy.sh and berth.
 const DEFAULT_PORT = new Map([['ssh', 22], ['git+ssh', 22], ['ssh+git', 22], ['https', 443], ['http', 80]]);
@@ -151,9 +128,8 @@ function main(input, { ws = WS, repos = REPOS, checkouts: managedFile = CHECKOUT
   // A checkout counts only while the repo it is bound to is registered; a folder registered by name
   // is that repo, not a checkout.
   const managed = checkouts(managedFile).filter(c => allowedCanon.has(c.canon));
-  const checkoutsFor = (top) => (allowedDirs.has(top) || !NAME_RE.test(top) ? [] :
-    managed.filter(c => top.length > c.prefix.length && top.startsWith(c.prefix)));
-  const allowed = (top) => allowedDirs.has(top) || checkoutsFor(top).length > 0;
+  const allowed = (top) => allowedDirs.has(top) ||
+    (NAME_RE.test(top) && managed.some(c => top.length > c.prefix.length && top.startsWith(c.prefix)));
   const check = (p, from) => checkPath(p, from, allowed, ws);
 
   check(cwd, '/');                                                   // where the tool runs
@@ -167,13 +143,12 @@ function main(input, { ws = WS, repos = REPOS, checkouts: managedFile = CHECKOUT
       /\bgit\b[^;&|\n]*\bsubmodule\s+add\b/.test(cmd)) {
     decide(`Cloning is done through berth, not inside the container. ${HOW('<owner/repo>')}`);
   }
-  const relay = relayRemote(cmd, cwd, ws, checkoutsFor);
-  if (!relay && (/GIT_SSH(_COMMAND)?=|core\.sshCommand|insteadOf|GIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|NOSYSTEM|SYSTEM|GLOBAL)|ssh\.variant|git-ssh-guard|sudoers|\/opt\/claude-secrets/i.test(cmd) ||
-      /credential\.helper|\bremote-(https?|ftps?|ext|fd)\b|git-remote-berth|git-transport|GIT_TRANSPORT|berth::|\bext::/i.test(cmd))) {
+  if (/GIT_SSH(_COMMAND)?=|core\.sshCommand|insteadOf|GIT_CONFIG_(PARAMETERS|COUNT|KEY_|VALUE_|NOSYSTEM|SYSTEM|GLOBAL)|ssh\.variant|git-ssh-guard|sudoers|\/opt\/claude-secrets/i.test(cmd) ||
+      /credential\.helper|\bremote-(https?|ftps?|ext|fd)\b|git-remote-berth|git-transport|GIT_TRANSPORT|berth::|\bext::/i.test(cmd)) {
     decide('Changing how git connects (ssh command, URL rewrites, credential helpers, the git guards) is not allowed in this container.');
   }
   const remote = /\bgit\b[^;&|\n]*\bremote\s+(?:add|set-url)\b([^;&|\n]*)/.exec(cmd);
-  if (remote && !relay) {
+  if (remote) {
     // Anything URL-shaped (any scheme://, any user@host:) is checked; canon rejects what it can't place.
     const urls = remote[1].split(/\s+/).filter(t => /^([\w.-]+@[^\s:/]+:|[a-z][a-z0-9+.-]*:\/\/)/i.test(t));
     const bad = urls.find(u => !allowedCanon.has(canon(u)));

@@ -247,7 +247,7 @@ jobs:
             done
             n berth-secret-drop --cancel CI_KEY >/dev/null && [ -z "$(n berth-secret-drop --list)" ]
             echo "ok: a drop is private to the org user, links are not drops, and Claude cannot read one"'
-      - name: repo policy - managed checkouts survive the sweep, and only their relay remote is let through
+      - name: repo policy - managed checkouts survive the sweep, and Claude uses ordinary git in them
         run: |
           set -euo pipefail
           cfg=$(mktemp -d)
@@ -262,14 +262,14 @@ jobs:
           test -d /workspace/runner-1-0 || { echo "a managed checkout was swept"; exit 1; }
           test ! -e /workspace/runner-2-0 || { echo "a folder outside every prefix was left"; exit 1; }
           guard() { printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"%s"}}' "$1" "$2" | node /usr/local/lib/claude-env/repo-guard.js; }
+          out=$(guard /workspace/runner-1-0 "git push origin HEAD")
+          test -z "$out" || { echo "the hook refuses ordinary git in a managed checkout: $out"; exit 1; }
           relay="git remote add origin 'ext::/usr/local/bin/runner git-relay /run/berth-mounts/runner/a.git %S'"
-          out=$(guard /workspace/runner-1-0 "$relay")
-          test -z "$out" || { echo "the hook refuses the relay in a managed checkout: $out"; exit 1; }
-          for c in "git remote add origin 'ext::sh -c id'" "$relay; true"; do
+          for c in "git remote add origin 'ext::sh -c id'" "$relay"; do
             guard /workspace/runner-1-0 "$c" | grep -q '"permissionDecision":"deny"' || { echo "the hook allows: $c"; exit 1; }
           done
-          mkdir -p /workspace/app
-          guard /workspace/app "$relay" | grep -q '"permissionDecision":"deny"' || { echo "the hook allows the relay outside a checkout"; exit 1; }
+          mkdir -p /workspace/runner-2-0
+          guard /workspace/runner-2-0 "git push origin HEAD" | grep -q '"permissionDecision":"deny"' || { echo "the hook allows git outside every prefix"; exit 1; }
           EOF
       - name: git - github.com over HTTPS with gh's token, for registered repos only (#103)
         run: |

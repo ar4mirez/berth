@@ -132,12 +132,17 @@ longer than it, and isn't registered by name in `repos.txt`. It is then treated 
 - **The workspace sweep** leaves it, if it is a real folder. A file or a symbolic link with such a name is swept as
   any other.
 - **Claude's hook** lets Claude work in it.
-- **One `ext::` remote** is accepted for it, the entry's relay: `ext::<relay program> git-relay <socket dir>/<socket> %S`,
-  where `<socket>` is one name of `[A-Za-z0-9._-]`. Only `git [-C <dir>] remote add <name> '<relay>'` and
-  `git [-C <dir>] remote set-url [--push] <name> '<relay>'` may name it: the URL quoted, nothing else on the command
-  line, no `..` in `<dir>`, and `<dir>` (the current folder without `-C`) inside the checkout. Every other command
-  that names `ext::` is refused, in a checkout or anywhere else. Fetching and pushing through a remote that is already
-  set (`git push origin HEAD`) needs nothing more.
+- **Its remote is set by the orchestrator, not in a tool call.** The orchestrator makes the checkout from its own
+  process, with the entry's relay as origin:
+  `git -c protocol.ext.allow=always clone -c protocol.ext.allow=always -- "ext::<relay program> git-relay <socket dir>/<socket> %S" <dir>`.
+  The second `-c` writes `protocol.ext.allow=always` into the checkout's own config, so ordinary git by remote name
+  (`git status`, `commit`, `fetch`, `pull`, `push origin HEAD`) works in it. That setting is the orchestrator's to make
+  when it makes the checkout: nothing in the image sets it, and nothing in the container should be changed to work
+  around a checkout that lacks it. Claude's hook accepts no command that names `ext::`, in a checkout or anywhere else,
+  as before.
+- **The relay program and socket dir** are checked when the entry is registered (the socket dir must be in one of the
+  org's socket mounts), and an entry that breaks a rule allows nothing. They say which relay the orchestrator uses; the
+  container doesn't compare a checkout's remote with them.
 
 Nothing else changes. An entry never adds to the repos the org may clone or fetch: its repo has to be registered
 already, and `berth repo rm` of it disables the entry. The relay is whatever program is at that path in the container, so
