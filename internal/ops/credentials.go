@@ -76,11 +76,29 @@ var (
 )
 
 // CredentialVar is whether a variable is a credential, which a container with mediated credentials
-// isn't given: one of the model's or GitHub's token variables, a name that says it is a key, a
-// secret or a password, or a value of a credential's shape (ClassifyValue). A *_TOKEN variable of
-// no such shape isn't one: a gateway outside the container may take a placeholder.
+// isn't given (CredentialCheck).
 func CredentialVar(name, value string) bool {
-	return slices.Contains(credentialVars, name) || credentialWords.MatchString(name) || ClassifyValue(name, value) != KindNone
+	return CredentialCheck(name, value) != ""
+}
+
+// CredentialCheck is which check makes a variable a credential, or "" if none does: "credential-like
+// name" for one of the model's or GitHub's token variables, or a name that says it is a key, a
+// secret or a password; "token shape" for a value of a credential's shape, a URL that carries a
+// secret included; "hex" or "entropy" for a random-looking value (ClassifyValue). A *_TOKEN
+// variable of no such value isn't one: a gateway outside the container may take a placeholder.
+// Nothing of the value is in the answer.
+func CredentialCheck(name, value string) string {
+	if slices.Contains(credentialVars, name) || credentialWords.MatchString(name) {
+		return checkName
+	}
+	switch ClassifyValue(name, value) {
+	case KindNone:
+		return ""
+	case KindHighEntropy:
+		return randomWords(value)
+	default:
+		return checkShape
+	}
 }
 
 // envFileKey is a name compose takes from a line of an env file.

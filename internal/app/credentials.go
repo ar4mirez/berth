@@ -86,10 +86,11 @@ func (a *App) refuseMediated(o, what string) error {
 
 // refuseCredentialVar is refuseMediated for a variable that is a credential.
 func (a *App) refuseCredentialVar(o, key, value string) error {
-	if !ops.CredentialVar(key, value) {
+	check := ops.CredentialCheck(key, value)
+	if check == "" {
 		return nil
 	}
-	return a.refuseMediated(o, key+" is a credential, which its container isn't given")
+	return a.refuseMediated(o, key+" is a credential (matched by "+check+"), which its container isn't given")
 }
 
 // mediatedEnvFile is the env file an org with mediated credentials runs with (ops.MediatedEnv), in
