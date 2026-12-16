@@ -25,8 +25,8 @@ type Checkout struct {
 	Prefix string
 	// Repo is the canonical form of the repo those folders are checkouts of.
 	Repo string
-	// Program is the relay's path in the container: the checkouts' remote may be
-	// "ext::<Program> git-relay <SocketDir>/<socket> %S".
+	// Program is the relay's path in the container: the orchestrator makes the checkouts'
+	// origin "ext::<Program> git-relay <SocketDir>/<socket> %S" (the container doesn't check it).
 	Program string
 	// SocketDir is the directory under MountsRoot that holds the relay's sockets.
 	SocketDir string
