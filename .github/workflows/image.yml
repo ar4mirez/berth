@@ -176,6 +176,33 @@ jobs:
           docker exec "$cid" sh -c 'mkdir -p /tmp/control'
           rooted || { echo "the planted files are never found: this check proves nothing" >&2; exit 1; }
           docker rm -f "$cid" >/dev/null
+      - name: a link a session left where the entrypoint writes as node is skipped with a warning, and the org still starts
+        run: |
+          set -euo pipefail
+          fail() { echo "BAD: $1" >&2; docker logs "$cid" >&2 || true; exit 1; }
+          # ~/.ssh is a link to a folder root owns; ~/.claude (a bind mount, as for an org) holds a
+          # dangling settings.json link into /etc. Both are what a session can leave for the next start.
+          ctx=$(mktemp -d)
+          printf '%s\n' 'FROM berth-image-ci' 'RUN install -d -m 755 /etc/planted-sshdir && rm -rf /home/node/.ssh && ln -s /etc/planted-sshdir /home/node/.ssh' > "$ctx/Dockerfile"
+          docker build -q -t berth-links-planted "$ctx" >/dev/null
+          claude=$(mktemp -d); ln -s /etc/planted-settings.json "$claude/settings.json"
+          cfg=$(mktemp -d); printf 'mode on\n' > "$cfg/firewall.txt"
+          cid=$(docker run -d --cap-add NET_ADMIN --cap-add NET_RAW -e ORG=t-links -v "$cfg:/config:ro" -v "$claude:/home/node/.claude" berth-links-planted)
+          ready=""
+          for _ in $(seq 90); do
+            logs=$(docker logs "$cid" 2>&1 || true)
+            grep -q 'claude-env\[t-links\]: ready' <<<"$logs" && { ready=1; break; }
+            sleep 2
+          done
+          [ -n "$ready" ] || fail "the container never got ready"
+          grep -q 'WARNING could not write /home/node/.ssh as node' <<<"$logs" || fail "no warning for ~/.ssh"
+          grep -q 'WARNING could not write /home/node/.claude/settings.json as node' <<<"$logs" || fail "no warning for settings.json"
+          ! docker exec "$cid" /usr/bin/test -e /etc/planted-settings.json || fail "root created the settings.json link's target"
+          [ "$(docker exec "$cid" stat -c '%U %a' /etc/planted-sshdir)" = "root 755" ] || fail "the ~/.ssh link's target was changed"
+          [ -L "$claude/settings.json" ] || fail "the settings.json link was removed"
+          docker exec "$cid" jq -e '.hasCompletedOnboarding' /home/node/.claude/.claude.json >/dev/null || fail "the other defaults were skipped too"
+          docker rm -f "$cid" >/dev/null
+          echo "ok: each link is skipped with a warning, its target is untouched, and the org starts"
       - name: firewall - an entry dnsmasq can't use is skipped, and DNS stays up (#104)
         run: |
           set -euo pipefail

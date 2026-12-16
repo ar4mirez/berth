@@ -5,6 +5,13 @@ set -euo pipefail
 
 ORG="${ORG:?ORG must be set}"
 as_node() { runuser -u node -- env PATH="$BERTH_SESSION_PATH" "$@"; }
+# A per-start default written as node in node's own folders. A session may have left a link at the
+# name that node can't write through: warn and skip that default, never abort the start, and never
+# write it as root instead.
+node_default() {  # node_default <path> <command...>
+  local path=$1; shift
+  as_node "$@" || echo "entrypoint: WARNING could not write $path as node (a link there may point where node can't write); skipped it. The org's owner can remove the link." >&2
+}
 
 # --- node becomes the host user (HOST_UID/HOST_GID), before anything runs as node (#38) ---
 . /usr/local/lib/claude-env/uid-remap.sh
@@ -62,15 +69,15 @@ chown root:node /etc/claude-env/env && chmod 640 /etc/claude-env/env
 # The git key is mounted at /opt/claude-secrets/ssh (root-only). Git's transport is the system-wide
 # git-ssh-guard (see Dockerfile), which only connects for repos in /config/repos.txt.
 # As node: /home/node is node's, and root would chown and chmod whatever a link left there points at.
-as_node install -d -m 700 /home/node/.ssh
+node_default /home/node/.ssh install -d -m 700 /home/node/.ssh
 # Supervised processes' state (berth-proc, #216): the container's own, gone with it. A container
 # that starts again (its restart policy, a reboot) keeps its writable layer: none of it survives.
 rm -rf /run/berth/procs
 install -d -m 755 -o node -g node /run/berth
-as_node git config --global init.defaultBranch main
-as_node git config --global --replace-all safe.directory '*'
-[ -n "${GIT_USER_NAME:-}" ]  && as_node git config --global user.name  "$GIT_USER_NAME"
-[ -n "${GIT_USER_EMAIL:-}" ] && as_node git config --global user.email "$GIT_USER_EMAIL"
+node_default /home/node/.gitconfig git config --global init.defaultBranch main
+node_default /home/node/.gitconfig git config --global --replace-all safe.directory '*'
+[ -z "${GIT_USER_NAME:-}" ]  || node_default /home/node/.gitconfig git config --global user.name  "$GIT_USER_NAME"
+[ -z "${GIT_USER_EMAIL:-}" ] || node_default /home/node/.gitconfig git config --global user.email "$GIT_USER_EMAIL"
 # github.com over HTTPS with gh's token when gh is signed in, else SSH with the org's key (#103).
 # Re-checked every 30 seconds, so a sign-in or sign-out inside the container is picked up.
 /usr/local/bin/git-transport apply || echo "git: WARNING could not choose a transport; github.com stays as it was" >&2
@@ -93,11 +100,12 @@ if ! chown -R node:node "$CFG" 2>/dev/null; then
 fi
 # Written as node: the folder is node's, and root would write through a link left at these names.
 # shellcheck disable=SC2016  # the inner shell expands these
-as_node sh -ec '
-  [ -f "$1/settings.json" ] || echo "{ \"includeCoAuthoredBy\": true }" > "$1/settings.json"
-  [ -f "$1/.claude.json" ] || echo "{}" > "$1/.claude.json"
+node_default "$CFG/settings.json" sh -c '[ -f "$1" ] || echo "{ \"includeCoAuthoredBy\": true }" > "$1"' sh "$CFG/settings.json"
+# shellcheck disable=SC2016  # the inner shell expands these
+node_default "$CFG/.claude.json" sh -ec '
+  [ -f "$1" ] || echo "{}" > "$1"
   tmp=$(mktemp)
-  jq "$2" "$1/.claude.json" > "$tmp" && cat "$tmp" > "$1/.claude.json" && rm -f "$tmp" || :' sh "$CFG" \
+  jq "$2" "$1" > "$tmp" && cat "$tmp" > "$1" && rm -f "$tmp" || :' sh "$CFG/.claude.json" \
   '.hasCompletedOnboarding = true
     | .bypassPermissionsModeAccepted = true
     | .remoteDialogSeen = true
