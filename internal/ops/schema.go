@@ -32,6 +32,8 @@ var Documents = []Document{
 	{"berth.firewall/v1", "fw <org> show", Firewall{}},
 	{"berth.firewall-presets/v1", "fw <org> presets", Presets{}},
 	{"berth.firewall-test/v1", "fw <org> test [host...]", FirewallTest{}},
+	{"berth.firewall-asks/v1", "fw <org> asks", Asks{}},
+	{"berth.asks/v1", "GET /v1/asks", OrgAsks{}},
 	{"berth.repos/v1", "repo ls <org>", Repos{}},
 	{"berth.repo-audit/v1", "repo audit <org>", RepoAuditDoc{}},
 	{"berth.repo-policy/v1", "repo policy <org>", RepoPolicy{}},

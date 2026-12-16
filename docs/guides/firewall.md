@@ -11,6 +11,8 @@ berth fw deny acme pypi.org                 # take an entry out
 berth fw test acme pypi.org example.com     # can the org reach them now?
 berth fw presets acme                       # the presets and what each allows
 berth fw off acme                           # full access, until: berth fw on acme
+berth fw asks acme                          # what was refused or asked for, waiting for you
+berth fw answer acme <id> once              # or: always, deny
 berth fw edit acme                          # edit firewall.txt in $EDITOR, then apply
 berth fw reload acme                        # re-apply (a host's addresses changed)
 berth fw narrow acme @provider pypi.org     # for a while, only the model provider and this
@@ -28,8 +30,7 @@ In [mirror mode](mirror.md) an org takes packages (Go modules, npm, PyPI, crates
 
 ## When something is blocked
 
-Claude is told about the firewall. When it hits a blocked host, it tells you the `berth fw allow <org> …` command to
-run. If a site still fails after you allow it:
+The request fails at once, what was refused is recorded, and you are [asked](#asks). Claude is told: it says what it couldn't reach and carries on with what doesn't need it. If a site still fails after you allow it:
 
 - **Dependencies:** it may depend on other hosts (a CDN, an auth domain). `berth fw test acme <host>` shows what
   answers.
@@ -37,6 +38,47 @@ run. If a site still fails after you allow it:
   (it happens every 5 minutes anyway).
 - **Guessing the host:** `berth fw off acme`, try it, then `berth fw on acme`. That tells you whether the firewall is
   the problem, then close it again.
+
+## Asks
+
+Blocking doesn't depend on anyone answering, and nothing times out into "allow". What the firewall refuses becomes an **ask**, and an ask waits until you answer it.
+
+```console
+$ berth fw asks acme
+3f1c9a2b7d10  files.example.com  (refused 4x, last 2026-12-16T14:02:11Z)
+8b02e6c4a915  203.0.113.7:5432  (refused 1x, last 2026-12-16T14:01:40Z)
+              ! a bare address: berth can't tell whose it is
+c7d9410e55aa  @node  (requested 1x, last 2026-12-16T13:58:02Z)
+answer with: berth fw acme answer <id> once|always|deny (allowing a name allows every name under it)
+$ berth fw answer acme 3f1c9a2b7d10 once
+allowed once: files.example.com, until 15:02 UTC (dropped at the next refresh, within 5 minutes of that)
+```
+
+| Answer | What it does |
+|---|---|
+| `once` | Allows it for an hour (`config/firewall.once`). The first apply after that (the 5-minute refresh at the latest) takes it out and cuts the connections it let through |
+| `always` | Adds it to `firewall.txt`, as `fw allow` does |
+| `deny` | Keeps it blocked and never asks again (`config/firewall.deny`). `fw allow` of the same entry takes the denial back |
+
+`berth fw show acme` says how many asks wait, the [dashboard](web.md) lists them on the org's Firewall tab with the three answers, and the [API](../api.md#asks) has them as documents and as an event stream. In the container, `berth-asks` shows what was refused and what became of it, and a Claude Code hook tells the session `host X refused, owner asked` right after the tool call that hit it.
+
+**What is recorded.** Refused lookups (the name), and refused connections made by address (the address and port). A record holds only what was measured: the host, the port, how often and when. No text from the program that tried, and only a plain hostname or IPv4 address. Which process or session tried is not recorded: by the time anything could ask, the socket is gone. A name the program chose can still carry data to *you*, and allowing it would carry it to whoever runs that domain, so look at the flags an ask comes with (a name that looks like it encodes data, one nearly the same as a common registry, a host anyone can receive data on, punycode, a private or public-resolver address).
+
+**Limits.** 100 hosts are kept at once and 20 new ones are taken a minute; a full list makes room only by dropping one unseen for an hour. `fw asks` shows five, the newest first (`--all` for the rest). What is past a limit stays blocked and is counted. IPv6 addresses aren't recorded (IPv6 egress is dropped).
+
+**Nothing is asked** while the firewall is off or [narrowed](#narrowing-for-a-while).
+
+**When the recorder isn't there**, blocks hold exactly as before and `fw show` and `fw asks` say `asks are not recorded`. That is the case for a container made by a berth from before asks, until it is restarted; `once` is refused there too, since its firewall wouldn't read it.
+
+## Who may widen the firewall
+
+Widening is the owner's. You are the owner on the host's command line, through the API's socket, and with an `admin` token. Everyone else (every MCP server, and a `write` or `restart` token) may only ask:
+
+- `fw allow` of something not already listed, and `fw off`, change nothing. They file an ask, answer `NOT changed: …` with an error (`refused`, 403), and appear in the audit log as `asked`. At most ten requests wait per org, and a denied entry can't be asked for again.
+- `fw deny` and `fw on` still work: they only narrow. A `deny` of the `provider` or `mode` line is refused, since removing one can widen.
+- `fw answer`, `fw edit`, `fw narrow` and `fw unnarrow` are refused. No MCP server has a tool for them.
+
+This doesn't cover what recreates a container from other settings: a caller with the `restart` scope (or `berth mcp --allow-restarts`) can restore a backup whose `firewall.txt` is wider, and `org create` with a profile writes the profile's entries.
 
 ## Domains and wildcards
 
@@ -58,6 +100,7 @@ other characters. Nothing is written when an entry is refused.
 
 One entry per line: `mode on|off`, a domain, an IPv4 address or range, an `@preset`, or a `provider` line. Lines
 starting with `#` are comments. `/config` is mounted read-only, so nothing inside the container can change it.
+[Asks](#asks) keep three more files beside it: `firewall.once` (`<expiry> <entry>`), `firewall.deny` (one entry per line) and `firewall.requests` (`<time> <entry>`).
 
 An entry the firewall can't use (written by `berth fw edit acme`, or by an older berth) is **skipped**, and the
 rest of the list applies. berth says so each time the list is applied, and ends with exit code 3:
@@ -154,7 +197,7 @@ While an org is narrowed:
 - **DNS follows.** Only those names are forwarded; every other lookup is refused.
 - **Open connections are cut.** A connection the container already has to anywhere else stops working, and a new packet on it is answered with a reset. Connections into the container (SSH, the browser terminal) keep working.
 - **It holds for the whole container,** people's sessions included.
-- **Nothing inside `firewall.txt` widens it.** `fw allow`, `fw off` and `fw edit` still write the file, and it applies again once the list is cleared. `fw reload` and the 5-minute refresh keep the list.
+- **Nothing inside `firewall.txt` widens it.** The owner's `fw allow`, `fw off` and `fw edit` still write the file, and it applies again once the list is cleared. `fw reload` and the 5-minute refresh keep the list.
 - **It stays until `fw unnarrow`, or until the container is recreated** (`up`, `restart`, or `down` then `up`). It survives a restart of the container, and whoever set it going away. The list is root's, in the container, so nothing running as `node` can change it.
 - **A list that can't be read allows nothing,** until `fw narrow` sets it again or `fw unnarrow` clears it.
 

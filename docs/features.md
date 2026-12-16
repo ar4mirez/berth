@@ -51,7 +51,10 @@ berth fw show acme
 berth fw allow acme @python pypi.org
 berth fw deny acme pypi.org
 berth fw test acme example.com
+berth fw asks acme                        # what was refused, waiting for your answer
 ```
+
+A blocked host is recorded and [you are asked](guides/firewall.md#asks): answer once, always or deny. Widening is the owner's alone; agents and tokens without the `admin` scope may only ask.
 
 ## The repo allowlist
 

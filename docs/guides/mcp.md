@@ -70,6 +70,7 @@ uses to refuse writes under `--read-only`.
 | `remote_status` | Remote Control in a running org | |
 | `org_logs` | the last lines of an org's container log (100 by default, at most 1000) | |
 | `firewall_show`, `firewall_presets`, `firewall_test` | the allowlist and live status; the presets; whether the org can reach a host now | |
+| `firewall_asks`, `asks_all` | what the firewall refused or was asked to open and the owner hasn't answered, for one org or all | |
 | `repos_list` | registered repos, their state, and what isn't registered | |
 | `checkouts_list` | an org's [managed checkouts](../repo-policy.md#managed-checkouts), and whether each is active | |
 | `env_list` | the names of an org's variables | |
@@ -81,11 +82,13 @@ uses to refuse writes under `--read-only`.
 | `placement_keys` | the public keys that verify supervised processes' placement tokens | |
 | `processes_list`, `process_show` | a running org's supervised processes, and one of them | |
 | `backups_list`, `schedule_status` | the backup files here; the nightly schedule | |
-| `firewall_allow`, `firewall_deny` | add or remove allowlist entries, applied live | `--allow-writes` |
+| `firewall_deny` | remove allowlist entries, applied live | `--allow-writes` |
+| `firewall_allow` | [ask the owner](firewall.md#who-may-widen-the-firewall) to allow entries: it changes nothing unless they are listed already | `--allow-writes` |
 | `repo_add`, `repo_remove` | register and clone a repo; unregister one (its folder goes to quarantine, not deleted) | `--allow-writes` |
 | `checkout_set`, `checkout_remove` | allow an orchestrator's checkouts by name prefix, bound to a registered repo; stop allowing them | `--allow-writes` |
 | `backup_create` | an encrypted backup of orgs on this machine | `--allow-writes`, and a backup key (`berth backup keygen`) |
-| `firewall_on`, `firewall_off`, `firewall_reload` | turn the egress firewall on or off; apply the allowlist again, resolving its names anew | `--allow-writes` |
+| `firewall_on`, `firewall_reload` | turn the egress firewall on; apply the allowlist again, resolving its names anew | `--allow-writes` |
+| `firewall_off` | ask the owner to turn the egress firewall off: it changes nothing | `--allow-writes` |
 | `repo_sync` | clone the registered repos that aren't in /workspace yet | `--allow-writes` |
 | `packages_add`, `packages_remove` | change the system packages an org's image adds (there after its next restart) | `--allow-writes` |
 | `remote_restart` | restart Remote Control inside a running org: the service, not the container | `--allow-writes` |
@@ -103,6 +106,7 @@ uses to refuse writes under `--read-only`.
 
 - destroying an org, which can't be undone (the `admin` scope);
 - [narrowing an org's firewall](firewall.md#narrowing-for-a-while), or clearing that: the list is the caller's to choose, and clearing it widens (the `admin` scope);
+- [answering an ask](firewall.md#asks), or widening a firewall at all: no MCP server may, whatever its flags or the token it is reached with;
 - hosts: adding, removing and guarding them, and rotating berth's key on one. They are the operator's;
 - running a prompt in an org: one agent driving another;
 - upgrading berth: it replaces what is serving;

@@ -187,7 +187,7 @@ func completeFw(cmd *cobra.Command, args []string, toComplete string) ([]cobra.C
 	case len(args) == 0:
 		return completionOrgsAt(cmd, toComplete), cobra.ShellCompDirectiveNoFileComp
 	case len(args) == 1:
-		return []string{"show", "allow", "deny", "on", "off", "edit", "reload", "presets", "test", "mirror"}, cobra.ShellCompDirectiveNoFileComp
+		return []string{"show", "allow", "deny", "asks", "answer", "on", "off", "edit", "reload", "presets", "test", "mirror"}, cobra.ShellCompDirectiveNoFileComp
 	case args[1] == "allow" || args[1] == "add":
 		return app.FwPresets, cobra.ShellCompDirectiveNoFileComp
 	}

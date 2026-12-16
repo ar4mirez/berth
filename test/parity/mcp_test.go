@@ -205,6 +205,8 @@ func TestBerthMCPConformance(t *testing.T) {
 		"org_logs":         {map[string]any{"org": "acme", "lines": 2}, []string{`"org":"acme"`, `"claude-env[acme]: ready"`}},
 		"firewall_show":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall/v1"`, `"live":"on (12 entries)"`}},
 		"firewall_presets": {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-presets/v1"`, `"name":"@python"`}},
+		"firewall_asks":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-asks/v1"`, `"asks":[]`}},
+		"asks_all":         {map[string]any{}, []string{`"schema":"berth.asks/v1"`}},
 		"firewall_test":    {map[string]any{"org": "acme", "hosts": []string{"pypi.org"}}, []string{`"url":"https://pypi.org"`, `"allowed":true`}},
 		"repos_list":       {map[string]any{"org": "acme"}, []string{`"schema":"berth.repos/v1"`, `"dir":"app"`, `"unregistered":[`}},
 		"env_list":         {map[string]any{"org": "acme"}, []string{`"schema":"berth.env/v1"`, `"vars":[]`}},
@@ -431,8 +433,9 @@ func TestBerthMCPSafety(t *testing.T) {
 		{Bin: "docker", Match: `^exec claude-acme test -e /workspace/widget$`, Exit: 1},
 		{Bin: "docker", Match: `^image inspect`, Exit: 0},
 	}, mcpRules...), "--allow-writes")
-	if s, text, isErr := callTool(t, cs, "firewall_allow", writes["firewall_allow"]); isErr || !strings.Contains(s, `allowed: files.example.com`) || !strings.Contains(s, `"files.example.com"`) {
-		t.Errorf("firewall_allow: isError %v, %s %s", isErr, s, text)
+	// Widening is the owner's: no MCP server may, and the owner is asked instead.
+	if _, text, isErr := callTool(t, cs, "firewall_allow", writes["firewall_allow"]); !isErr || !strings.Contains(text, "NOT changed") || !strings.Contains(text, "the owner is asked") {
+		t.Errorf("firewall_allow: isError %v, %s", isErr, text)
 	}
 	if s, text, isErr := callTool(t, cs, "firewall_deny", writes["firewall_deny"]); isErr || !strings.Contains(s, "removed: pypi.org") {
 		t.Errorf("firewall_deny: isError %v, %s %s", isErr, s, text)
@@ -464,11 +467,12 @@ func TestBerthMCPSafety(t *testing.T) {
 	}
 	r = snap()
 	fw := treeLine(r, "state/orgs/acme/config/firewall.txt")
-	if !strings.Contains(fw, "files.example.com") || strings.Contains(fw, `\npypi.org\n`) || hasCall(r, `"compose"`) {
+	if strings.Contains(fw, "files.example.com") || strings.Contains(fw, `\npypi.org\n`) || hasCall(r, `"compose"`) ||
+		!strings.Contains(treeLine(r, "state/orgs/acme/config/firewall.requests"), "files.example.com") {
 		t.Errorf("--allow-writes: firewall.txt %s\n%s", fw, strings.Join(r.Calls, "\n"))
 	}
 	audit := strings.Join(auditLines(t, r), "\n")
-	for _, want := range []string{`firewall_allow|ok|{"entries":["files.example.com"],"org":"acme"}`, `firewall_deny|ok|`, `repo_add|ok|`, `repo_remove|ok|{"dir":"app","org":"acme"}`,
+	for _, want := range []string{`firewall_allow|asked|{"entries":["files.example.com"],"org":"acme"}`, `firewall_deny|ok|`, `repo_add|ok|`, `repo_remove|ok|{"dir":"app","org":"acme"}`,
 		`repo_add|failed|`, `org_restart|refused|{"org":"acme"}`} {
 		if !strings.Contains(audit, want) {
 			t.Errorf("--allow-writes: the audit log lacks %s:\n%s", want, audit)
@@ -496,7 +500,7 @@ func TestBerthMCPSafety(t *testing.T) {
 		t.Errorf("org_down, confirmed: %s", text)
 	}
 	// --allow-restarts implies --allow-writes.
-	if _, text, isErr := callTool(t, cs, "firewall_allow", writes["firewall_allow"]); isErr {
+	if _, text, isErr := callTool(t, cs, "firewall_allow", writes["firewall_allow"]); !isErr || !strings.Contains(text, "the owner is asked") {
 		t.Errorf("--allow-restarts, firewall_allow: %s", text)
 	}
 	r = snap()

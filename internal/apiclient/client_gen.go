@@ -99,6 +99,25 @@ func (c *Client) FirewallDeny(ctx context.Context, org string, entries []string)
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/deny", nil, map[string]any{"entries": entries}, &out)
 }
 
+// AsksAll is GET /v1/asks: The open asks of every org on this machine that has one, or whose refusals aren't being recorded (firewall_asks, for all of them).
+func (c *Client) AsksAll(ctx context.Context) (out ops.OrgAsks, err error) {
+	return out, c.do(ctx, "GET", "/v1/asks", nil, nil, &out)
+}
+
+// FirewallAsks is GET /v1/orgs/{org}/firewall/asks: What an org's firewall refused, or was asked to open by a caller that may not, and its owner hasn't answered yet: at most five unless `all`.
+func (c *Client) FirewallAsks(ctx context.Context, org string, all bool) (out ops.Asks, err error) {
+	q := url.Values{}
+	if all {
+		q.Set("all", "true")
+	}
+	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/firewall/asks", q, nil, &out)
+}
+
+// FirewallAnswer is POST /v1/orgs/{org}/firewall/asks/{id}: Answer an ask: `once` allows its host for an hour, `always` adds it to the allowlist, `deny` keeps it blocked and never asks again.
+func (c *Client) FirewallAnswer(ctx context.Context, org string, id string, answer string) (out mcpsrv.FirewallChanged, err error) {
+	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/asks/"+url.PathEscape(id), nil, map[string]any{"answer": answer}, &out)
+}
+
 // FirewallNarrow is POST /v1/orgs/{org}/firewall/narrow: Narrow a running org's egress for a while (for one run in it): only these entries are allowed, in place of its allowlist (not GitHub, npm or the model provider unless listed: `@provider` is the model provider's hosts), whatever the allowlist or `fw off` says.
 func (c *Client) FirewallNarrow(ctx context.Context, org string, entries []string) (out mcpsrv.FirewallChanged, err error) {
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, map[string]any{"entries": entries}, &out)

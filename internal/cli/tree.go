@@ -322,6 +322,8 @@ func layout(root *cobra.Command) {
 	fv("show", "<org>", "the allowlist, and whether the firewall is on", 0, org1, "berth fw show acme", "berth --output json fw show acme")
 	fv("allow", "<org> <domain|ip|cidr|@preset>...", "add entries to the allowlist", -1, presets, "berth fw allow acme pypi.org", "berth fw allow acme @python")
 	fv("deny", "<org> <entry>...", "remove entries from the allowlist", -1, org1, "berth fw deny acme pypi.org")
+	fv("asks", "<org> [--all]", "what the firewall refused or was asked to open, waiting for your answer", -1, org1, "berth fw asks acme", "berth --output json fw asks acme --all")
+	fv("answer", "<org> <id> once|always|deny", "answer an ask: allow it for an hour, allow it, or never", -1, org1, "berth fw answer acme 1a2b3c4d5e6f once")
 	fv("on", "<org>", "turn the firewall on", 0, org1, "berth fw on acme")
 	fv("off", "<org>", "turn the firewall off: the org can reach anything", 0, org1, "berth fw off acme")
 	fv("edit", "<org>", "edit the allowlist in $EDITOR, then apply it", 0, org1, "berth fw edit acme")

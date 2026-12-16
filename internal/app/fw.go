@@ -7,6 +7,7 @@ import (
 	"net"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ar4mirez/berth/internal/contract"
@@ -19,7 +20,7 @@ func firewallTemplate(o string) string { return ops.FirewallTemplate(o) }
 
 // fwWrites are the fw subcommands that change what the org may reach (or open an editor on it).
 var fwWrites = map[string]bool{"allow": true, "add": true, "deny": true, "remove": true, "rm": true,
-	"on": true, "off": true, "edit": true, "reload": true, "narrow": true, "unnarrow": true}
+	"on": true, "off": true, "edit": true, "reload": true, "narrow": true, "unnarrow": true, "answer": true}
 
 // FwPresets is the preset list ccenv's completion offers for `fw <org> allow`.
 var FwPresets = []string{"@mise", "@python", "@node", "@go", "@rust", "@ruby", "@docker", "@gitlab", "@bitbucket", "@aws", "@gcp", "@azure", "@debian"}
@@ -51,11 +52,22 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 	} else if err := a.needOrg(o); err != nil {
 		return err
 	}
-	// allow/deny/on/off edit firewall.txt under the state root's lock, released before the rules
-	// are applied in the container. edit doesn't lock: it waits on a person in an editor.
+	// Widening the firewall is the owner's: a caller that may not (Requesting) asks instead.
+	if fwWrites[sub] && requesting(ctx) {
+		switch sub {
+		case "answer":
+			return fwOwnerOnly(o, "answering an ask")
+		case "edit":
+			return fwOwnerOnly(o, "editing the allowlist")
+		case "narrow", "unnarrow":
+			return fwOwnerOnly(o, sub)
+		}
+	}
+	// allow/deny/on/off/answer edit firewall.txt under the state root's lock, released before the
+	// rules are applied in the container. edit doesn't lock: it waits on a person in an editor.
 	unlock := func() {}
 	switch sub {
-	case "allow", "add", "deny", "remove", "rm", "on", "off":
+	case "allow", "add", "deny", "remove", "rm", "on", "off", "answer":
 		u, err := a.lock(ctx)
 		if err != nil {
 			return err
@@ -96,10 +108,12 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		if len(out.Entries) == 0 {
 			return &Exit{Code: 1}
 		}
-		if live, text := ops.FirewallLive(ctx, a, o); live != nil {
+		live, text := ops.FirewallLive(ctx, a, o)
+		if live != nil {
 			fmt.Fprintln(a.Stdout, "live: "+text)
 			a.showNarrow(o, ops.GetFirewallNarrow(ctx, a, o, live))
 		}
+		a.showAsks(ctx, o, live)
 		return nil
 	case "allow", "add":
 		if len(args) == 0 {
@@ -108,9 +122,14 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		if err := fwEntries(args); err != nil {
 			return err
 		}
+		var ask []string
 		for _, e := range args {
 			if hasLine(content, e) {
 				fmt.Fprintln(a.Stdout, "already allowed: "+e)
+				continue
+			}
+			if requesting(ctx) {
+				ask = append(ask, e)
 				continue
 			}
 			content = append(content, e+"\n"...) // echo "$e" >> "$f": no newline added before it
@@ -119,13 +138,42 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 			}
 			fmt.Fprintln(a.Stdout, "allowed: "+e)
 		}
+		if !requesting(ctx) {
+			for _, e := range args {
+				if err := a.fwForget(ctx, o, e, true); err != nil {
+					return err
+				}
+			}
+		}
+		if len(ask) > 0 {
+			return a.fwRequest(ctx, o, ask)
+		}
 		unlock()
 		return a.fwApply(ctx, o)
 	case "deny", "remove", "rm":
 		if len(args) == 0 {
 			return fmt.Errorf("usage: %s fw %s deny <entry>...", Tool, o) //nolint:staticcheck // ccenv's exact usage text
 		}
+		if requesting(ctx) {
+			for _, e := range args {
+				// Removing these lines can widen: "mode on" over an earlier "mode off", or the
+				// provider, whose absence allows Anthropic's hosts.
+				if f := strings.Fields(e); len(f) > 0 && (f[0] == "mode" || f[0] == "provider") {
+					return fwOwnerOnly(o, "removing a '"+f[0]+"' line")
+				}
+			}
+		}
 		for _, e := range args {
+			once, err := a.fwDropOnce(ctx, o, e)
+			if err != nil {
+				return err
+			}
+			if once {
+				fmt.Fprintln(a.Stdout, "removed (was allowed once): "+e)
+				if !hasLine(content, e) {
+					continue
+				}
+			}
 			if !hasLine(content, e) {
 				fmt.Fprintln(a.Stdout, "not in list: "+e)
 				continue
@@ -145,11 +193,23 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 			if err := a.Host.FS.WriteFile(f, content, 0o644); err != nil {
 				return err
 			}
+			if err := a.fwForget(ctx, o, e, false); err != nil {
+				return err
+			}
 			fmt.Fprintln(a.Stdout, "removed: "+e)
 		}
 		unlock()
 		return a.fwApply(ctx, o)
 	case "on", "off":
+		if sub == "off" && requesting(ctx) && ops.FirewallMode(content) != "off" {
+			return a.fwRequest(ctx, o, []string{ops.AskModeOff})
+		}
+		if sub == "on" {
+			// Turning it on ends an "off, once" too: it would otherwise stay off until that expires.
+			if _, err := a.fwDropOnce(ctx, o, ops.AskModeOff); err != nil {
+				return err
+			}
+		}
 		// grep -vE '^\s*mode\s+(on|off)\s*$' "$f" > "$tmp" || true; echo "mode $sub" >> "$tmp"; cat "$tmp" > "$f"
 		var kept []byte
 		for _, l := range fileLines(content) {
@@ -159,6 +219,11 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		}
 		if err := a.Host.FS.WriteFile(f, append(kept, "mode "+sub+"\n"...), 0o644); err != nil {
 			return err
+		}
+		if !requesting(ctx) {
+			if err := a.fwForget(ctx, o, ops.AskModeOff, false); err != nil {
+				return err
+			}
 		}
 		unlock()
 		return a.fwApply(ctx, o)
@@ -175,6 +240,13 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 			return fmt.Errorf("usage: %s fw %s unnarrow", Tool, o)
 		}
 		return a.fwUnnarrow(ctx, o)
+	case "asks":
+		return a.fwAsks(ctx, o, args)
+	case "answer":
+		if len(args) != 2 || !slices.Contains(ops.AskAnswers, args[1]) {
+			return ops.Usage("usage: %s fw %s answer <id> once|always|deny", Tool, o)
+		}
+		return a.fwAnswer(ctx, o, f, content, args[0], args[1], unlock)
 	case "edit":
 		editor := a.Getenv("EDITOR")
 		if editor == "" {

@@ -210,6 +210,9 @@ func TestBerthAPI(t *testing.T) {
 		"org_logs":          func() (any, error) { return c.OrgLogs(ctx, "acme", 2) },
 		"firewall_show":     func() (any, error) { return c.FirewallShow(ctx, "acme") },
 		"firewall_presets":  func() (any, error) { return c.FirewallPresets(ctx, "acme") },
+		"asks_all":          func() (any, error) { return c.AsksAll(ctx) },
+		"firewall_asks":     func() (any, error) { return c.FirewallAsks(ctx, "acme", true) },
+		"firewall_answer":   func() (any, error) { return c.FirewallAnswer(ctx, "acme", "000000000000", "deny") },
 		"firewall_test":     func() (any, error) { return c.FirewallTest(ctx, "acme", []string{"pypi.org"}) },
 		"repos_list":        func() (any, error) { return c.ReposList(ctx, "acme") },
 		"env_list":          func() (any, error) { return c.EnvList(ctx, "acme") },
@@ -344,6 +347,8 @@ func TestBerthAPI(t *testing.T) {
 		"org_migrate": "acme is already on local",
 		// This machine has its backup key already.
 		"backup_keygen": "already exists (public key:",
+		// Nothing was refused or asked for here: TestBerthAsks answers one.
+		"firewall_answer": "no open ask",
 	}
 	var answers []string // every endpoint's answer, to look for what must never be in one
 	var shown string     // password_show's answer
@@ -667,9 +672,26 @@ func TestBerthAPIOverTCP(t *testing.T) {
 		if o, err := cl.OrgsList(ctx); err != nil || len(o.Orgs) < 1 || o.Orgs[0].Name != "acme" {
 			t.Errorf("%s: orgs: %v", scope, err)
 		}
+		// Widening is the owner's (the admin scope): a token that may only write asks instead.
 		_, err = cl.FirewallAllow(ctx, "acme", []string{scope + ".example"})
-		if (err == nil) != may[1] || (err != nil && kindOf(err) != ops.KindRefused) {
+		if (err == nil) != may[3] || (err != nil && kindOf(err) != ops.KindRefused) || (may[1] && !may[3]) != (err != nil && strings.Contains(err.Error(), "the owner is asked")) {
 			t.Errorf("%s: firewall allow: %v", scope, err)
+		}
+		if _, err = cl.FirewallOff(ctx, "acme"); (err == nil) != may[3] || (may[1] && !may[3]) != (err != nil && strings.Contains(err.Error(), "the owner is asked")) {
+			t.Errorf("%s: firewall off: %v", scope, err)
+		}
+		if may[3] {
+			if _, err = cl.FirewallOn(ctx, "acme"); err != nil {
+				t.Errorf("%s: firewall on: %v", scope, err)
+			}
+		}
+		// Every token sees the asks; only the admin scope answers one.
+		asks, err := cl.FirewallAsks(ctx, "acme", true)
+		if err != nil {
+			t.Errorf("%s: asks: %v", scope, err)
+		}
+		if _, err := cl.FirewallAnswer(ctx, "acme", ops.AskID("write.example"), "always"); may[3] == (err != nil && strings.Contains(err.Error(), "admin scope")) {
+			t.Errorf("%s: answer: %v (asks %+v)", scope, err, asks.Asks)
 		}
 		_, err = cl.OrgRestart(ctx, "acme", "acme")
 		if (err == nil) != may[2] || (err != nil && kindOf(err) != ops.KindRefused) {
@@ -713,8 +735,12 @@ func TestBerthAPIOverTCP(t *testing.T) {
 	}
 	res := snap()
 	fw := treeLine(res, "state/orgs/acme/config/firewall.txt")
-	if strings.Contains(fw, "read.example") || !strings.Contains(fw, "write.example") || !strings.Contains(fw, "restart.example") || !strings.Contains(fw, "admin.example") {
+	// What the write and restart tokens asked for is allowed only where the admin answered.
+	if strings.Contains(fw, "read.example") || !strings.Contains(fw, "write.example") || strings.Contains(fw, "restart.example") || !strings.Contains(fw, "admin.example") || strings.Contains(fw, "mode off") {
 		t.Errorf("the firewall after the four scopes: %s", fw)
+	}
+	if asked := treeLine(res, "state/orgs/acme/config/firewall.requests"); !strings.Contains(asked, "restart.example") {
+		t.Errorf("what the restart token asked for is gone: %s", asked)
 	}
 	n := 0
 	for _, call := range res.Calls {
@@ -932,8 +958,11 @@ func TestBerthMCPOverHTTP(t *testing.T) {
 	if cs, err = connect("https://"+addr+"/mcp", tcp(tokens["write"])); err != nil {
 		t.Fatal(err)
 	}
-	if text, isErr := call(cs, "firewall_allow", map[string]any{"org": "acme", "entries": []string{"mcp-write.example"}}); isErr {
-		t.Errorf("a write with a write token: %s", text)
+	if text, isErr := call(cs, "firewall_allow", map[string]any{"org": "acme", "entries": []string{"mcp-write.example"}}); !isErr || !strings.Contains(text, "the owner is asked") {
+		t.Errorf("widening with a write token: %s", text)
+	}
+	if text, isErr := call(cs, "firewall_deny", map[string]any{"org": "acme", "entries": []string{"pypi.org"}}); isErr {
+		t.Errorf("narrowing with a write token: %s", text)
 	}
 	if text, isErr := call(cs, "org_restart", map[string]any{"org": "acme", "confirm": "acme"}); !isErr || !strings.Contains(text, "refused") {
 		t.Errorf("a restart with a write token: %s", text)
@@ -952,7 +981,8 @@ func TestBerthMCPOverHTTP(t *testing.T) {
 	_ = cs.Close()
 	res := snap()
 	fw := treeLine(res, "state/orgs/acme/config/firewall.txt")
-	if strings.Contains(fw, "mcp-read.example") || !strings.Contains(fw, "mcp-write.example") || !hasCall(res, `"up" "-d" "--force-recreate"`) {
+	asked := treeLine(res, "state/orgs/acme/config/firewall.requests")
+	if strings.Contains(fw, "mcp-read.example") || strings.Contains(fw, "mcp-write.example") || !strings.Contains(asked, "mcp-write.example") || !hasCall(res, `"up" "-d" "--force-recreate"`) {
 		t.Errorf("after MCP over HTTP: firewall %s", fw)
 	}
 }

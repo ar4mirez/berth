@@ -1,0 +1,116 @@
+{
+  "$id": "https://ar4mirez.github.io/berth/schemas/firewall-asks.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "berth fw <org> asks --output json",
+  "properties": {
+    "asks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "entry": {
+            "type": "string"
+          },
+          "first": {
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "text"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "last": {
+            "type": "string"
+          },
+          "ports": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "entry",
+          "kind",
+          "sources",
+          "ports",
+          "count",
+          "first",
+          "last",
+          "flags",
+          "question",
+          "answers"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "dropped": {
+      "type": "integer"
+    },
+    "more": {
+      "type": "integer"
+    },
+    "org": {
+      "type": "string"
+    },
+    "recording": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "schema": {
+      "const": "berth.firewall-asks/v1"
+    }
+  },
+  "required": [
+    "schema",
+    "org",
+    "recording",
+    "dropped",
+    "more",
+    "asks"
+  ],
+  "title": "berth.firewall-asks/v1",
+  "type": "object"
+}

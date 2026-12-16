@@ -41,6 +41,10 @@ var Routes = []Route{
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/test", Tool: "firewall_test"},
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/allow", Tool: "firewall_allow"},
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/deny", Tool: "firewall_deny"},
+	// What the firewall refused and the owner is asked about. Answering takes the admin scope.
+	{Method: "GET", Path: "/v1/asks", Tool: "asks_all"},
+	{Method: "GET", Path: "/v1/orgs/{org}/firewall/asks", Tool: "firewall_asks", Query: []string{"all"}},
+	{Method: "POST", Path: "/v1/orgs/{org}/firewall/asks/{id}", Tool: "firewall_answer"},
 	// The narrow list: the admin scope.
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_narrow"},
 	{Method: "DELETE", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_unnarrow"},

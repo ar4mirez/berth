@@ -125,6 +125,9 @@ func TestDocumentsValidate(t *testing.T) {
 	pid, started, code := 41, "2026-11-27T18:00:00Z", 0
 	proc := ProcessInfo{Name: "worker", State: "running", PID: &pid, StartedAt: &started, Restarts: 1, Argv: []string{"worker", "--once"}, EnvNames: []string{"API_URL"}}
 	procDoc := Process{Schema: "berth.process/v1", Org: "acme", Name: "worker", State: "exited", StartedAt: &started, ExitCode: &code, Argv: proc.Argv, EnvNames: proc.EnvNames}
+	started2 := true
+	ask := Ask{ID: AskID("files.example.com"), Entry: "files.example.com", Kind: "name", Sources: []string{"refused"}, Ports: []int{443}, Count: 1,
+		First: started, Last: started, Flags: []AskFlag{{Code: "uploads", Text: "takes data from anyone"}}, Question: "Let acme reach it?", Answers: AskAnswers}
 	mount := Mount{Name: "agent", Source: "/run/agent/agent.sock", Target: "/run/berth-mounts/agent/agent.sock", Mode: "rw", Applied: true}
 	samples := []any{g, Image{Schema: "berth.image/v1", Tag: "berth/claude-env:0123456789ab"}, doc,
 		Mounts{Schema: "berth.mounts/v1", Org: "acme", Mounts: []Mount{mount}, Pending: false},
@@ -137,6 +140,8 @@ func TestDocumentsValidate(t *testing.T) {
 		CheckoutDoc{Schema: "berth.checkout/v1", Org: "acme", Prefix: "runner-1a2b3c-", Repo: "github.com/acme/app", Relay: "/usr/local/bin/runner", SocketDir: "/run/berth-mounts/runner"},
 		Processes{Schema: "berth.processes/v1", Org: "acme", Processes: []ProcessInfo{proc}}, procDoc,
 		PlacementKeys{Schema: "berth.placement-keys/v1", Keys: []placement.PublicKey{{ID: "0123456789abcdef", Alg: "Ed25519", PublicKey: "MCowBQYDK2VwAyEA", NotAfter: "2026-12-04T18:15:00Z"}}},
+		Asks{Schema: "berth.firewall-asks/v1", Org: "acme", Recording: &started2, More: 1, Asks: []Ask{ask}},
+		OrgAsks{Schema: "berth.asks/v1", Orgs: []Asks{{Schema: "berth.firewall-asks/v1", Org: "acme", Asks: []Ask{}}}},
 		Tools{Schema: "berth.tools/v1", Org: "acme", Tools: []PinnedTool{{Name: "gadget", Source: "github:acme/gadget", Version: "1.4.2", Installed: true}}}}
 	for _, e := range events {
 		samples = append(samples, e)

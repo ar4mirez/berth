@@ -482,7 +482,7 @@ func localOnly(name string, pick func([]string) int, run func(*cobra.Command, []
 }
 
 // fwVerbs are fw's subcommands, which can't be taken for an org.
-var fwVerbs = []string{"show", "allow", "add", "deny", "remove", "rm", "on", "off", "edit", "reload", "presets", "test", "mirror"}
+var fwVerbs = []string{"show", "allow", "add", "deny", "remove", "rm", "on", "off", "edit", "reload", "presets", "test", "mirror", "asks", "answer"}
 
 // pkgVerbs are pkg's subcommands, which can't be taken for an org.
 var pkgVerbs = []string{"ls", "list", "add", "rm", "remove", "presets", "build"}

@@ -15,8 +15,9 @@ type AuditEntry struct {
 	Via  string         `json:"via"`
 	Tool string         `json:"tool"`
 	Args map[string]any `json:"args"`
-	// Outcome is "ok", "failed" or "refused" (the server wasn't started with the flag it needs, or
-	// the confirmation was missing), and Error why, for the last two.
+	// Outcome is "ok", "failed", "asked" (the caller may not widen a firewall, so nothing was
+	// changed and its owner is asked) or "refused" (the server wasn't started with the flag it needs,
+	// or the confirmation was missing), and Error why, unless it is "ok".
 	Outcome string `json:"outcome"`
 	Error   string `json:"error,omitempty"`
 }

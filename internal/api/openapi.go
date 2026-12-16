@@ -143,6 +143,11 @@ func openAPI() map[string]any {
 		"parameters": []any{map[string]any{"name": "org", "in": "path", "required": true, "schema": map[string]any{"type": "string"}},
 			map[string]any{"name": "name", "in": "path", "required": true, "schema": map[string]any{"type": "string"}}},
 		"responses": map[string]any{"200": map[string]any{"description": "The events.", "content": map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"}}}}}})
+	add("/v1/asks/follow", "GET", map[string]any{"operationId": "asks_follow", "summary": "Follow what the owner is asked",
+		"description": "Server-sent events: an `ask` event (`{\"org\":..,\"ask\":..}`, an ask of berth.firewall-asks/v1) for each open ask of every org on this machine, then for each that opens or changes; " +
+			"and a `resolved` event (`{\"org\":..,\"id\":..}`) for each that closes. At most five of an org's asks are sent at a time. It runs until the client closes the connection.",
+		"x-berth-operation": "fw asks", "x-berth-access": "read",
+		"responses": map[string]any{"200": map[string]any{"description": "The events.", "content": map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"}}}}}})
 	str := map[string]any{"type": "string"}
 	num := map[string]any{"type": "integer"}
 	names := make([]any, 0, len(TerminalCommands))

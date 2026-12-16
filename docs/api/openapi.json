@@ -244,6 +244,224 @@
         "x-berth-operation": "whoami"
       }
     },
+    "/v1/asks": {
+      "get": {
+        "description": "The open asks of every org on this machine that has one, or whose refusals aren't being recorded (firewall_asks, for all of them).",
+        "operationId": "asks_all",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "orgs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "asks": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "answers": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "count": {
+                                  "type": "integer"
+                                },
+                                "entry": {
+                                  "type": "string"
+                                },
+                                "first": {
+                                  "type": "string"
+                                },
+                                "flags": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "text"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "type": "string"
+                                },
+                                "last": {
+                                  "type": "string"
+                                },
+                                "ports": {
+                                  "items": {
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                },
+                                "question": {
+                                  "type": "string"
+                                },
+                                "sources": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "entry",
+                                "kind",
+                                "sources",
+                                "ports",
+                                "count",
+                                "first",
+                                "last",
+                                "flags",
+                                "question",
+                                "answers"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "dropped": {
+                            "type": "integer"
+                          },
+                          "more": {
+                            "type": "integer"
+                          },
+                          "org": {
+                            "type": "string"
+                          },
+                          "recording": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "schema": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "schema",
+                          "org",
+                          "recording",
+                          "dropped",
+                          "more",
+                          "asks"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "schema": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "orgs"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "The open asks of every org on this machine that has one, or whose refusals aren't being recorded (firewall_asks, for all of them)",
+        "x-berth-about": "The open asks of every org on this machine that has one, or whose refusals aren't being recorded (firewall_asks, for all of them).",
+        "x-berth-access": "read",
+        "x-berth-operation": ""
+      }
+    },
+    "/v1/asks/follow": {
+      "get": {
+        "description": "Server-sent events: an `ask` event (`{\"org\":..,\"ask\":..}`, an ask of berth.firewall-asks/v1) for each open ask of every org on this machine, then for each that opens or changes; and a `resolved` event (`{\"org\":..,\"id\":..}`) for each that closes. At most five of an org's asks are sent at a time. It runs until the client closes the connection.",
+        "operationId": "asks_follow",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The events."
+          }
+        },
+        "summary": "Follow what the owner is asked",
+        "x-berth-access": "read",
+        "x-berth-operation": "fw asks"
+      }
+    },
     "/v1/backups": {
       "get": {
         "description": "The backup files on this machine, newest first: org, when, size and how each is encrypted.",
@@ -4197,7 +4415,7 @@
     },
     "/v1/orgs/{org}/firewall/allow": {
       "post": {
-        "description": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Changes the org: needs the server started with --allow-writes.",
+        "description": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Changes the org: needs the server started with --allow-writes.",
         "operationId": "firewall_allow",
         "parameters": [
           {
@@ -4383,9 +4601,409 @@
           }
         },
         "summary": "Add entries to an org's egress allowlist",
-        "x-berth-about": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts.",
+        "x-berth-about": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks).",
         "x-berth-access": "write",
         "x-berth-operation": "fw allow"
+      }
+    },
+    "/v1/orgs/{org}/firewall/asks": {
+      "get": {
+        "description": "What an org's firewall refused, or was asked to open by a caller that may not, and its owner hasn't answered yet: at most five unless `all`. Each has the host, how often it was refused, what to look at before allowing it, and a question in words. Only the owner answers.",
+        "operationId": "firewall_asks",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "every open ask, not only the first five",
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "asks": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "answers": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "entry": {
+                            "type": "string"
+                          },
+                          "first": {
+                            "type": "string"
+                          },
+                          "flags": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "code": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "code",
+                                "text"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "last": {
+                            "type": "string"
+                          },
+                          "ports": {
+                            "items": {
+                              "type": "integer"
+                            },
+                            "type": "array"
+                          },
+                          "question": {
+                            "type": "string"
+                          },
+                          "sources": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "entry",
+                          "kind",
+                          "sources",
+                          "ports",
+                          "count",
+                          "first",
+                          "last",
+                          "flags",
+                          "question",
+                          "answers"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "dropped": {
+                      "type": "integer"
+                    },
+                    "more": {
+                      "type": "integer"
+                    },
+                    "org": {
+                      "type": "string"
+                    },
+                    "recording": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "schema": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "org",
+                    "recording",
+                    "dropped",
+                    "more",
+                    "asks"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "What an org's firewall refused, or was asked to open by a caller that may not, and its owner hasn't answered yet: at most five unless `all`",
+        "x-berth-about": "What an org's firewall refused, or was asked to open by a caller that may not, and its owner hasn't answered yet: at most five unless `all`. Each has the host, how often it was refused, what to look at before allowing it, and a question in words. Only the owner answers.",
+        "x-berth-access": "read",
+        "x-berth-operation": "fw asks"
+      }
+    },
+    "/v1/orgs/{org}/firewall/asks/{id}": {
+      "post": {
+        "description": "Answer an ask: `once` allows its host for an hour, `always` adds it to the allowlist, `deny` keeps it blocked and never asks again. It widens what the org can reach: needs a caller with the admin scope, and no MCP server offers it.",
+        "operationId": "firewall_answer",
+        "parameters": [
+          {
+            "description": "the org, as in acme, or acme@box1 for one on a registered host",
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the ask's id, as firewall_asks gives it",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "answer": {
+                    "description": "once, always or deny",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "answer"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "firewall": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entries": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "file": {
+                          "type": "string"
+                        },
+                        "live": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "narrow": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applied": {
+                              "type": "boolean"
+                            },
+                            "entries": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "provider": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "entries",
+                            "applied"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "org": {
+                          "type": "string"
+                        },
+                        "schema": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "schema",
+                        "org",
+                        "file",
+                        "entries",
+                        "live",
+                        "narrow"
+                      ],
+                      "type": "object"
+                    },
+                    "output": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "output",
+                    "firewall"
+                  ],
+                  "type": "object"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "description": "With Accept: text/event-stream: the operation's progress as berth.event/v1 events (start, step, output, then done or failed), then a `result` event with the document.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The result."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The arguments don't fit."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No token, or a wrong one (TCP only)."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "This caller may not do this: read-only, a token without the scope, or a restart without `confirm`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "No such org, host or endpoint."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The org isn't in a state for this (not running, say). Kind `starting`: its container is still starting; a Retry-After header says when to try again."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "The operation failed."
+          }
+        },
+        "summary": "Answer an ask: `once` allows its host for an hour, `always` adds it to the allowlist, `deny` keeps it blocked and never asks again",
+        "x-berth-about": "Answer an ask: `once` allows its host for an hour, `always` adds it to the allowlist, `deny` keeps it blocked and never asks again.",
+        "x-berth-access": "admin",
+        "x-berth-operation": "fw answer"
       }
     },
     "/v1/orgs/{org}/firewall/deny": {
@@ -4944,7 +5562,7 @@
     },
     "/v1/orgs/{org}/firewall/off": {
       "post": {
-        "description": "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts. Changes the org: needs the server started with --allow-writes.",
+        "description": "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked. Changes the org: needs the server started with --allow-writes.",
         "operationId": "firewall_off",
         "parameters": [
           {
@@ -5107,7 +5725,7 @@
           }
         },
         "summary": "Turn an org's egress firewall off: the org can reach anything until it is turned on again",
-        "x-berth-about": "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts.",
+        "x-berth-about": "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked.",
         "x-berth-access": "write",
         "x-berth-operation": "fw off"
       }

@@ -11,6 +11,12 @@
 # what firewall.txt names itself stays. Exit codes: 0 applied; 3 applied, but something was skipped, DNS allowlisting is down, or
 # DNS doesn't answer (#98); anything else, not applied.
 #
+# What the owner answered "once" (`berth fw <org> answer`) is in /config/firewall.once, one
+# "<expiry, unix time> <entry>" per line (an entry, or "mode off"): it holds as firewall.txt does
+# until it expires, and the next apply after that (the 5-minute refresh at the latest) drops it and
+# cuts the connections it let through. What is refused is recorded for the owner to be asked about
+# (berth-asks): the refused lookups, and here the addresses refused to a connection made by address.
+#
 # A narrow list (`berth fw <org> narrow`) stands in for firewall.txt until it is cleared: what is
 # allowed is the list's entries, nothing else, not even GitHub, npm or the model provider, whatever
 # firewall.txt says (`mode off` included). An `@provider` entry allows the model provider's hosts: the
@@ -27,6 +33,11 @@ STATUS=/run/firewall.status
 NARROW=/var/lib/berth-firewall/narrow      # not under /run: some engines make that a tmpfs
 NARROW_HEADER="# berth fw narrow v1"       # its first line; "provider <name> [region]" is the second
 NARROW_BUILT=/run/berth-firewall.built     # the narrow list the "allowed-narrow" set was built from
+ONCE_CONF=/config/firewall.once            # what the owner allowed for a while
+ONCE_ACTIVE=/run/berth-firewall.once       # the once entries in force at the last apply
+ONCE_MARKED=/run/berth-firewall.marked     # there once a "mode off" answered once has marked connections
+ONCE_MARK=0x62                             # their mark
+EFFECTIVE=/run/berth-firewall.effective    # what is in force, for berth-asks
 
 # Always allowed: GitHub, npm, and the model provider's endpoints (Anthropic's unless the file has a
 # `provider` line, which `berth org create --profile` writes). A name must be listed to resolve, so
@@ -202,6 +213,23 @@ if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
   fi
 fi
 [ -n "$narrowed" ] || entries+=" $provider"
+# What the owner allowed for a while, and hasn't expired. A narrow list stands in for it too. A
+# line that can't be used allows nothing.
+once=""; once_hosts=""; once_off=""
+if [ -z "$narrowed" ] && [ -f "$ONCE_CONF" ]; then
+  now=$(date +%s)
+  while read -r expiry entry || [ -n "$expiry" ]; do
+    [[ "$expiry" =~ ^[0-9]{1,11}$ ]] && [ "$expiry" -gt "$now" ] || continue
+    case "$entry" in
+      "mode off") [ "$mode" = off ] || once_off=1; mode=off ;;
+      @*) p="${entry#@}"; [[ "$p" =~ ^[a-z0-9_-]+$ ]] && [ -n "${PRESETS[$p]:-}" ] || continue
+          once_hosts+=" ${PRESETS[$p]}" ;;
+      *) [[ "$entry" =~ $IP_RE || "$entry" =~ $NAME_RE ]] || continue
+         once_hosts+=" $entry" ;;
+    esac
+    once+="$entry"$'\n'
+  done < "$ONCE_CONF"
+fi
 # The sets the rules match. A narrow list has its own, so nothing allowed before it carries over.
 SET=allowed; DNS_SET=allowed-dns
 [ -z "$narrowed" ] || { SET=allowed-narrow; DNS_SET=allowed-narrow-dns; }
@@ -216,6 +244,17 @@ for e in $entries; do
   elif [[ "$e" == *"*"* ]]; then skip "$e" "a wildcard only works as a leading '*.' (list each host, or allow the whole domain, like '*.example.com')"
   elif [[ "$e" == *:* ]]; then skip "$e" "IPv6 addresses and ports aren't supported"
   else skip "$e" "not a hostname, an IPv4 address or range, or an @preset"
+  fi
+done
+# The once entries that the allowlist doesn't have already, kept apart: their addresses go into
+# sets of their own, which are emptied when they expire.
+declare -A once_name=()
+once_ips=(); once_domains=()
+for e in $once_hosts; do
+  case " $entries " in *" $e "*) continue ;; esac
+  case " ${domains[*]} " in *" ${e#\*.} "*|*" *.${e#\*.} "*) continue ;; esac
+  if [[ "$e" =~ $IP_RE ]]; then once_ips+=("$e")
+  elif [ -z "${once_name[${e#\*.}]:-}" ]; then once_domains+=("$e"); once_name[${e#\*.}]=1
   fi
 done
 # The name the DNS check asks under has to be one dnsmasq forwards: GitHub's (in BASE), or, with a
@@ -282,7 +321,11 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
       else for e in "$@"; do echo "server=/${e#\*.}/$ns"; done
       fi
     done
-    for e in "$@"; do echo "ipset=/${e#\*.}/$DNS_SET"; done
+    for e in "$@"; do
+      if [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns"
+      else echo "ipset=/${e#\*.}/$DNS_SET"
+      fi
+    done
   } > "$f"
 }
 dns_ok() { dnsmasq --test --conf-file="$1" >/dev/null 2>&1; }
@@ -361,6 +404,7 @@ dns_start() {
 dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point resolv.conf at it
   local conf=/run/berth-dnsmasq.conf new=/run/berth-dnsmasq.conf.new e ok=()
   ipset create -exist "$DNS_SET" hash:ip timeout 3600
+  ipset create -exist allowed-once-dns hash:ip timeout 3600
   # dnsmasq checks the config before it replaces the running one: a config it refuses must never
   # leave the container without a resolver (#104).
   dns_conf "$new" "$@"
@@ -415,7 +459,44 @@ if [ -n "$narrowed" ] && ! cmp -s "$NARROW" "$NARROW_BUILT"; then
   rm -f /run/berth-dnsmasq.conf
   ipset flush allowed-narrow-dns 2>/dev/null || true
 fi
-dns_setup "${domains[@]}"
+# A once entry that was in force and no longer is, and isn't in the allowlist either: its addresses
+# are remembered, so that the connections it let through are cut below, and its sets emptied.
+expired=""
+if [ -z "$narrowed" ] && [ -f "$ONCE_ACTIVE" ]; then
+  while IFS= read -r e; do
+    [ -n "$e" ] && [ "$e" != "mode off" ] || continue
+    grep -qxF -- "$e" <<<"$once" && continue
+    case " $entries " in *" $e "*) continue ;; esac
+    expired=1
+  done < "$ONCE_ACTIVE"
+fi
+if [ -n "$expired" ]; then
+  ipset create -exist berth-once-gone hash:net timeout 86400
+  for s in allowed-once allowed-once-dns; do
+    for ip in $(ipset save "$s" 2>/dev/null | awk '$1 == "add" {print $3}'); do
+      ipset add -exist berth-once-gone "$ip"
+    done
+  done
+  ipset flush allowed-once-dns 2>/dev/null || true
+fi
+[ -n "$narrowed" ] || printf '%s' "$once" > "$ONCE_ACTIVE"
+
+dns_setup "${domains[@]}" "${once_domains[@]}"
+
+# in_force: what is in force, for berth-asks, which forgets a refusal once its host is allowed and
+# records none while the firewall is narrowed.
+record=""
+in_force() {
+  local state=$mode e
+  [ -z "$narrowed" ] || state=narrowed
+  {
+    echo "mode $state"
+    [ -z "$record" ] || echo "addresses recorded"
+    for e in "${domains[@]}" "${once_domains[@]}"; do echo "name $e"; done
+  } > "$EFFECTIVE.new"
+  chmod 644 "$EFFECTIVE.new"
+  mv -f "$EFFECTIVE.new" "$EFFECTIVE"
+}
 
 # finish <status> <message>: record the status, and end with 3 if something was skipped.
 finish() {
@@ -430,6 +511,7 @@ finish() {
     echo "firewall: WARNING DNS isn't answering: names can't be resolved in this container (resolvers: $(dns_upstreams | tr '\n' ' '))" >&2
   fi
   echo "$1${problems:+ ($problems)}" > "$STATUS"
+  in_force
   echo "firewall: $2"
   [ -n "$problems" ] || exit 0
   local remove=". Remove each with: berth fw deny ${ORG:-<org>} '<entry>'"
@@ -450,6 +532,14 @@ iptables -C OUTPUT -j CLAUDE-EGRESS 2>/dev/null || iptables -I OUTPUT 1 -j CLAUD
 
 if [ "$mode" = "off" ]; then
   iptables -F CLAUDE-EGRESS
+  # Off for a while: what is opened meanwhile is marked, so that it can be cut when that ends.
+  if [ -n "$once_off" ]; then
+    if iptables -A CLAUDE-EGRESS -m conntrack --ctstate NEW -j CONNMARK --set-mark "$ONCE_MARK" 2>/dev/null; then
+      touch "$ONCE_MARKED"
+    else
+      echo "firewall: WARNING connections can't be marked here (no CONNMARK): those opened while it is off outlast it" >&2
+    fi
+  fi
   ip6tables -P OUTPUT ACCEPT 2>/dev/null || true
   drop_narrow_sets
   finish off "OFF (all egress allowed)"
@@ -495,6 +585,29 @@ fi
 [ "$into" = "$SET" ] || ipset swap "$SET-new" "$SET"
 ipset destroy "$SET-new"
 
+# The once entries' own addresses, built the same way. One that has expired is never kept, even
+# with no DNS to resolve the others again.
+if [ -z "$narrowed" ]; then
+  ipset create -exist allowed-once hash:net
+  ipset create -exist allowed-once-new hash:net; ipset flush allowed-once-new
+  once_into=allowed-once-new
+  [ -n "$dns_ok" ] || [ -n "$expired" ] || once_into=allowed-once
+  for e in "${once_ips[@]}"; do
+    ipset add -exist "$once_into" "$e" 2>/dev/null || skip "$e" "not an IPv4 address or range"
+  done
+  [ -z "$dns_ok" ] || for e in "${once_domains[@]}"; do
+    case " ${skipped[*]} " in *" $e "*) continue ;; esac
+    for ip in $(dig +short +time=2 +tries=2 A "${e#\*.}" | grep -E '^[0-9]+(\.[0-9]+){3}$' || true); do
+      ipset add -exist "$once_into" "$ip"
+    done
+  done
+  [ "$once_into" = allowed-once ] || ipset swap allowed-once-new allowed-once
+  ipset destroy allowed-once-new
+  # What a connection by address was refused to, for the owner to be asked about. Without the set
+  # type (an older kernel), addresses aren't recorded; names still are.
+  if ipset create -exist berth-refused hash:ip,port timeout 3600 maxelem 256 2>/dev/null; then record=1; fi
+fi
+
 # The chain is replaced in one step: there is no moment with half of it, or none.
 rules=()
 rule() { rules+=("-A CLAUDE-EGRESS $*"); }
@@ -531,6 +644,20 @@ done
 # Replies to what comes in (SSH, the browser terminal) are ESTABLISHED; anything else there needs
 # its address in the allowlist.
 rule -o lo -j ACCEPT
+# What was allowed for a while ends with it: its open connections, ahead of ESTABLISHED, unless their
+# address is allowed now. Only what the container opened: replies on connections that came in are left
+# alone, and a new connection falls through to be noted and refused like any other.
+cuts=()
+if [ -z "$narrowed" ]; then
+  ! ipset list -n berth-once-gone >/dev/null 2>&1 || cuts+=("-m set --match-set berth-once-gone dst")
+  [ ! -e "$ONCE_MARKED" ] || cuts+=("-m connmark --mark $ONCE_MARK")
+fi
+for cut in "${cuts[@]}"; do
+  for s in "$SET" "$DNS_SET" allowed-once allowed-once-dns; do cut+=" -m set ! --match-set $s dst"; done
+  cut+=" -m conntrack --ctstate ESTABLISHED,RELATED --ctdir ORIGINAL"
+  rule "$cut -p tcp -j REJECT --reject-with tcp-reset"
+  rule "$cut -j REJECT --reject-with icmp-admin-prohibited"
+done
 if [ -z "$narrowed" ]; then
   rule -m state --state ESTABLISHED,RELATED -j ACCEPT
 else
@@ -540,10 +667,28 @@ else
 fi
 rule -m set --match-set "$SET" dst -j ACCEPT
 rule -m set --match-set "$DNS_SET" dst -j ACCEPT
+if [ -z "$narrowed" ]; then
+  rule -m set --match-set allowed-once dst -j ACCEPT
+  rule -m set --match-set allowed-once-dns dst -j ACCEPT
+fi
 # A reset ends a connection that was open at once; the ICMP error alone would leave it retrying.
 [ -z "$narrowed" ] || rule -p tcp -j REJECT --reject-with tcp-reset
-rule -j REJECT --reject-with icmp-admin-prohibited
-printf '%s\n' '*filter' '-F CLAUDE-EGRESS' "${rules[@]}" COMMIT | iptables-restore --noflush
+# The addresses about to be refused are noted first, except other resolvers' (port 53 and 853):
+# asking to open one would be asking to open DNS.
+notes=()
+if [ -n "$record" ]; then
+  for p in tcp udp; do
+    notes+=("-A CLAUDE-EGRESS -p $p -m conntrack --ctstate NEW -m multiport ! --dports 53,853 -j SET --add-set berth-refused dst,dst --exist")
+  done
+fi
+last="-A CLAUDE-EGRESS -j REJECT --reject-with icmp-admin-prohibited"
+restore() { printf '%s\n' '*filter' '-F CLAUDE-EGRESS' "${rules[@]}" "$@" "$last" COMMIT | iptables-restore --noflush; }
+# The firewall never depends on the note: where the rule can't be made, it goes without.
+if ! restore "${notes[@]}" 2>/dev/null; then
+  restore
+  record=""
+  echo "firewall: WARNING refused addresses aren't recorded here (no SET target); refused names still are" >&2
+fi
 ip6tables -P OUTPUT DROP 2>/dev/null || true
 ip6tables -C OUTPUT -o lo -j ACCEPT 2>/dev/null || ip6tables -A OUTPUT -o lo -j ACCEPT 2>/dev/null || true
 

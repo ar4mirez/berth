@@ -84,7 +84,7 @@ berth serve --listen 127.0.0.1:8443            # the socket, and TCP
   | `read` (the default) | read |
   | `write` | also change things (firewall, repos, backups) |
   | `restart` | also start, restart and stop orgs, each still with `confirm` |
-  | `admin` | also what can't be undone (destroying an org, still with `confirm`), what takes a secret (a variable's value, a Claude token, the API's own tokens), and [narrowing an org's firewall](guides/firewall.md#narrowing-for-a-while), and clearing that |
+  | `admin` | also what can't be undone (destroying an org, still with `confirm`), what takes a secret (a variable's value, a Claude token, the API's own tokens), and [narrowing an org's firewall](guides/firewall.md#narrowing-for-a-while), and clearing that, and [widening it or answering an ask](#asks) |
 
 - **berth keeps only a token's hash** (`~/.config/berth/api/tokens.json`, 0600). `berth serve token ls` lists names,
   scopes and dates; `berth serve token rm <name>` removes one, and a running server refuses it at once.
@@ -144,9 +144,13 @@ others take a JSON body.
 | `GET /v1/orgs/{org}/remote` | Remote Control in a running org: on, login-needed, blocked-by-org or restarting, with its link and capacity when on | read | `berth remote status` |
 | `GET /v1/orgs/{org}/logs` | The last lines of a running org's container log (startup, firewall, Remote Control) | read | `berth logs` |
 | `GET /v1/orgs/{org}/firewall` | An org's egress allowlist as written, and the live firewall status of its container | read | `berth fw show` |
+| `GET /v1/asks` | Every org's open asks (`berth.asks/v1`) | read | `berth fw asks` |
+| `GET /v1/asks/follow` | Open asks as they open and close (an event stream) | read | `berth fw asks` |
+| `GET /v1/orgs/{org}/firewall/asks` | One org's open asks (`berth.firewall-asks/v1`); `?all=true` for more than five | read | `berth fw asks` |
+| `POST /v1/orgs/{org}/firewall/asks/{id}` | Answer an ask: `{"answer": "once" \| "always" \| "deny"}` | admin | `berth fw answer` |
 | `GET /v1/orgs/{org}/firewall/presets` | The firewall's @presets and the hosts each one allows | read | `berth fw presets` |
 | `POST /v1/orgs/{org}/firewall/test` | Whether a running org can reach each host or URL now, tried from inside its container | read | `berth fw test` |
-| `POST /v1/orgs/{org}/firewall/allow` | Add entries to an org's egress allowlist | write | `berth fw allow` |
+| `POST /v1/orgs/{org}/firewall/allow` | Add entries to an org's egress allowlist; without the `admin` scope, [ask for them](#asks) | write | `berth fw allow` |
 | `POST /v1/orgs/{org}/firewall/deny` | Remove entries from an org's egress allowlist, exactly as written there | write | `berth fw deny` |
 | `POST /v1/orgs/{org}/firewall/narrow` | For a while, let a running org reach only `entries` (`@provider`: the model provider), cutting its other connections | admin | `berth fw narrow` |
 | `DELETE /v1/orgs/{org}/firewall/narrow` | Clear the narrow list: the allowlist applies again | admin | `berth fw unnarrow` |
@@ -179,7 +183,7 @@ others take a JSON body.
 | `POST /v1/orgs` | Create an org: its directory, keys and settings (`credentials`: `mediated` for [mediated credentials](#mediated-credentials)). It isn't started, and has no Claude account yet | write | `berth org create` |
 | `DELETE /v1/orgs/{org}` | Remove an org for good: its container, workspace, history, keys, secrets, and its backups here | admin | `berth org destroy` |
 | `POST /v1/orgs/{org}/firewall/on` | Turn an org's egress firewall on | write | `berth fw on` |
-| `POST /v1/orgs/{org}/firewall/off` | Turn an org's egress firewall off: it can reach anything until it is on again | write | `berth fw off` |
+| `POST /v1/orgs/{org}/firewall/off` | Turn an org's egress firewall off: it can reach anything until it is on again; without the `admin` scope, [ask](#asks) | write | `berth fw off` |
 | `POST /v1/orgs/{org}/firewall/reload` | Apply an org's allowlist again in its running container, resolving its names anew | write | `berth fw reload` |
 | `POST /v1/orgs/{org}/repos/sync` | Clone an org's registered repos that aren't in its /workspace yet | write | `berth repo sync` |
 | `GET /v1/packages/presets` | The @presets for system packages and the packages each one stands for | read | `berth pkg presets` |
@@ -236,6 +240,30 @@ curl --unix-socket "$s" "http://berth/v1/orgs/acme/logs?lines=50"
 curl --unix-socket "$s" -X POST -d '{"entries":["pypi.org","@python"]}' http://berth/v1/orgs/acme/firewall/allow
 curl --unix-socket "$s" -X POST -d '{"confirm":"acme"}' http://berth/v1/orgs/acme/restart
 ```
+
+## Asks
+
+What an org's firewall refused, or was asked to open by a caller that may not, waits for its owner ([Asks](guides/firewall.md#asks)). A client that puts these in front of a person, such as a decision queue, needs two things.
+
+**Read them** with `GET /v1/asks/follow`, or poll `GET /v1/asks`. The stream sends an `ask` event for each open ask (at most five per org at once) and again if who asks changes, and a `resolved` event when one closes, however it was answered:
+
+```
+event: ask
+data: {"org":"acme","ask":{"id":"3f1c9a2b7d10","entry":"files.example.com","kind":"name","sources":["refused"],"ports":[],"count":4,"first":"2026-12-16T13:59:02Z","last":"2026-12-16T14:02:11Z","flags":[],"question":"Let acme reach files.example.com (and every name under it)? The firewall refused it 4 times, last at 2026-12-16T14:02:11Z.","answers":["once","always","deny"]}}
+
+event: resolved
+data: {"org":"acme","id":"3f1c9a2b7d10"}
+```
+
+`org` and `ask.id` identify an ask: the same host in the same org always has the same id, so a client can deduplicate across reconnects. `question` is a sentence to show as it is, `flags` are what to show beside it, and `answers` are the choices. Every word is berth's: `entry` is the only part whoever caused the ask chose, and it is a plain hostname, address, preset or `mode off`. An ask that was open when a client disconnected and closed meanwhile gets no `resolved` event on the next connection: it is just not sent. The stream and `GET /v1/asks` leave out orgs on registered hosts.
+
+**Answer** with `POST /v1/orgs/{org}/firewall/asks/{id}` and a token with the `admin` scope, only on a person's say:
+
+```bash
+curl --unix-socket "$s" -X POST -d '{"answer":"once"}' http://berth/v1/orgs/acme/firewall/asks/3f1c9a2b7d10
+```
+
+A `write` or `restart` token's `POST …/firewall/allow` or `…/off` changes nothing: it files an ask and answers 403, `refused`, with `NOT changed: …` ([Who may widen the firewall](guides/firewall.md#who-may-widen-the-firewall)).
 
 ## What a container holds
 

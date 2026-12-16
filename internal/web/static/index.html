@@ -248,6 +248,27 @@
           <button type="button" class="danger" @click="firewall('off')">Turn off</button>
           <button type="button" @click="firewall('reload')">Reload</button>
         </div>
+        <div x-show="hasAsks">
+          <h2>Waiting for your answer</h2>
+          <p class="muted" x-show="askNote" x-text="askNote"></p>
+          <ul class="list asks">
+            <template x-for="a in askList" :key="a.id">
+              <li>
+                <div>
+                  <code x-text="a.entry"></code>
+                  <span class="muted" x-text="a.about"></span>
+                  <p class="hint" x-show="a.flags" x-text="a.flags"></p>
+                </div>
+                <div class="actions" x-show="server.admin">
+                  <button class="link" type="button" @click="answer(a, 'once')">Once</button>
+                  <button class="link" type="button" @click="answer(a, 'always')">Always</button>
+                  <button class="link danger" type="button" @click="answer(a, 'deny')">Deny</button>
+                </div>
+              </li>
+            </template>
+          </ul>
+          <p class="hint" x-show="!server.admin">Only the owner answers: a token with the admin scope, or <code>berth fw answer</code> on that machine.</p>
+        </div>
         <ul class="list">
           <template x-for="e in fwEntries" :key="e">
             <li>

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -38,6 +39,8 @@ type Options struct {
 	// UI serves the web UI (#167) for a GET outside the API's paths. It has no caller: its files
 	// hold no data. Nil when the server doesn't offer it.
 	UI http.Handler
+	// AsksEvery is how often the asks are read for GET /v1/asks/follow (0: every 5 seconds).
+	AsksEvery time.Duration
 }
 
 // forUI is whether a request no endpoint matches is one for the web UI: a read outside /v1 and /mcp.
@@ -110,6 +113,7 @@ func Handler(o Options) http.Handler {
 	})
 	mux.HandleFunc("GET /"+Version+"/orgs/{org}/logs/follow", o.follow)
 	mux.HandleFunc("GET /"+Version+"/orgs/{org}/processes/{name}/logs/follow", o.followProc)
+	mux.HandleFunc("GET /"+Version+"/asks/follow", o.followAsks)
 	mux.HandleFunc("POST /"+Version+"/cli", o.cli)
 	ts := &terminals{}
 	mux.HandleFunc("POST /"+Version+"/terminal", o.terminal(ts))
