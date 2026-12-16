@@ -14,6 +14,7 @@ orgs/<org>/
 ├── config/          mounted read-only at /config; edits apply live
 │   ├── firewall.txt     the egress allowlist (berth fw)
 │   ├── repos.txt        the repo allowlist (berth repo)
+│   ├── checkouts.txt    an orchestrator's checkout prefixes (berth repo checkouts)
 │   ├── authorized_keys  devices allowed to SSH in
 │   └── secrets/         the browser-terminal password; tokens and custom variables (berth env migrate)
 ├── workspace/       /workspace: the registered repos
@@ -94,7 +95,10 @@ An org may only use the repos registered in `config/repos.txt`. It's enforced in
 | **Claude** | Cloning, re-pointing remotes, reading unregistered `/workspace` folders, credential files, and code downloads from unregistered repos. A managed hook enforces it and can't be edited from inside. |
 | **workspace** | Anything else placed in `/workspace`: moved to `quarantine/` every 30 seconds. Nothing is deleted. |
 
-The container can't change the list, because `/config` is read-only. See [Repos](guides/repos.md) and, for how a repo
+An orchestrator's checkouts, which it names itself, are allowed by a name prefix bound to one registered repo
+([managed checkouts](repo-policy.md#managed-checkouts)).
+
+The container can't change either list, because `/config` is read-only. See [Repos](guides/repos.md) and, for how a repo
 reference is matched, [Repo policy](repo-policy.md).
 
 ## The security model

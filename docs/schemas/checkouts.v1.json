@@ -1,0 +1,52 @@
+{
+  "$id": "https://ar4mirez.github.io/berth/schemas/checkouts.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "berth repo checkouts <org> --output json",
+  "properties": {
+    "checkouts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "relay": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "socket_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prefix",
+          "repo",
+          "relay",
+          "socket_dir",
+          "active"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "org": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "berth.checkouts/v1"
+    }
+  },
+  "required": [
+    "schema",
+    "org",
+    "checkouts"
+  ],
+  "title": "berth.checkouts/v1",
+  "type": "object"
+}

@@ -35,6 +35,8 @@ var Documents = []Document{
 	{"berth.repos/v1", "repo ls <org>", Repos{}},
 	{"berth.repo-audit/v1", "repo audit <org>", RepoAuditDoc{}},
 	{"berth.repo-policy/v1", "repo policy <org>", RepoPolicy{}},
+	{"berth.checkouts/v1", "repo checkouts <org>", Checkouts{}},
+	{"berth.checkout/v1", "PUT /v1/orgs/{org}/checkouts/{prefix}", CheckoutDoc{}},
 	{"berth.schedule/v1", "schedule status", Schedule{}},
 	{"berth.hosts/v1", "host ls", Hosts{}},
 	{"berth.host-guard/v1", "host guard <name> status", HostGuard{}},

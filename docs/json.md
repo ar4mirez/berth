@@ -15,6 +15,7 @@ berth --output json org use
 berth --output json repo ls acme
 berth --output json repo audit acme
 berth --output json repo policy acme
+berth --output json repo checkouts acme
 berth --output json fw presets acme
 berth --output json fw test acme pypi.org
 berth --output json pkg ls acme
@@ -73,6 +74,8 @@ from it; a field that may be `null` says so.
 | `berth.repos/v1` | `repo ls <org>` | [`repos.v1.json`](schemas/repos.v1.json) |
 | `berth.repo-audit/v1` | `repo audit <org>` | [`repo-audit.v1.json`](schemas/repo-audit.v1.json) |
 | `berth.repo-policy/v1` | `repo policy <org>` | [`repo-policy.v1.json`](schemas/repo-policy.v1.json) |
+| `berth.checkouts/v1` | `repo checkouts <org>` | [`checkouts.v1.json`](schemas/checkouts.v1.json) |
+| `berth.checkout/v1` | `PUT /v1/orgs/{org}/checkouts/{prefix}` | [`checkout.v1.json`](schemas/checkout.v1.json) |
 | `berth.schedule/v1` | `backup schedule status` | [`schedule.v1.json`](schemas/schedule.v1.json) |
 | `berth.hosts/v1` | `host ls` | [`hosts.v1.json`](schemas/hosts.v1.json) |
 | `berth.host-guard/v1` | `host guard <name> status` | [`host-guard.v1.json`](schemas/host-guard.v1.json) |
@@ -393,14 +396,45 @@ because the service hasn't logged a capacity line yet, the JSON has `"capacity":
 { "schema": "berth.repo-audit/v1", "org": "acme", "policy": "enforce", "unregistered": ["stray"], "quarantine_dir": "/path/to/orgs/acme/quarantine", "quarantined": [] }
 ```
 
-`unregistered` are the folders in `/workspace` that aren't registered repos, and `quarantined` what the policy has
-moved out. `policy` is `""` when `org.env` has no `REPO_POLICY` line. An org that has never started has no
+`unregistered` are the folders in `/workspace` that aren't registered repos or
+[managed checkouts](repo-policy.md#managed-checkouts), and `quarantined` what the policy has moved out. `policy` is `""` when `org.env` has no `REPO_POLICY` line. An org that has never started has no
 quarantine folder: the command then fails with exit 2, as the text one does.
 
 ## `berth.repo-policy/v1`: `repo policy <org>`
 
 ```json
 { "schema": "berth.repo-policy/v1", "org": "acme", "policy": "enforce" }
+```
+
+## `berth.checkouts/v1`: `repo checkouts <org>`
+
+An org's [managed checkouts](repo-policy.md#managed-checkouts) (`GET /v1/orgs/{org}/checkouts`, and the answer of the
+`DELETE`).
+
+```json
+{
+  "schema": "berth.checkouts/v1",
+  "org": "acme",
+  "checkouts": [
+    { "prefix": "runner-1a2b3c-", "repo": "github.com/acme/app", "relay": "/usr/local/bin/runner", "socket_dir": "/run/berth-mounts/runner", "active": true }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `checkouts[].prefix` | what the folders' names under `/workspace` start with |
+| `checkouts[].repo` | the registered repo they are checkouts of, `host/path` |
+| `checkouts[].relay` | the relay program's path in the container |
+| `checkouts[].socket_dir` | the directory of the relay's sockets in the container |
+| `checkouts[].active` | `false` while the repo isn't registered: the prefix then allows nothing |
+
+## `berth.checkout/v1`: `PUT /v1/orgs/{org}/checkouts/{prefix}`
+
+One managed checkout, as it was set: the fields of a `checkouts[]` entry but `active`, with `schema` and `org`.
+
+```json
+{ "schema": "berth.checkout/v1", "org": "acme", "prefix": "runner-1a2b3c-", "repo": "github.com/acme/app", "relay": "/usr/local/bin/runner", "socket_dir": "/run/berth-mounts/runner" }
 ```
 
 ## `berth.firewall-presets/v1`: `fw presets <org>`

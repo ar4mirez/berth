@@ -300,6 +300,12 @@ func layout(root *cobra.Command) {
 	policy := t.verb(repo, "repo", "policy", "policy <org> [enforce|warn|off]", "show or set what happens to unregistered repos (setting restarts a running org)",
 		prefixed("policy"), completeVerb([]string{"enforce", "warn", "off"}), "berth repo policy acme", "berth repo policy acme enforce")
 	delete(policy.Annotations, subKey) // its access depends on its mode: subOf works it out
+	managed := t.verb(repo, "repo", "checkouts", "checkouts <org> [ls | add <prefix> <owner/repo> <relay program> <socket dir> | rm <prefix>]",
+		"folders an orchestrator may make in /workspace, by name prefix, as checkouts of a registered repo",
+		prefixed("checkouts"), completeVerb([]string{"ls", "add", "rm"}), "berth repo checkouts acme",
+		"berth repo checkouts acme add runner-1a2b3c- acme/widgets /usr/local/bin/runner /run/berth-mounts/runner",
+		"berth repo checkouts acme rm runner-1a2b3c-")
+	delete(managed.Annotations, subKey) // its access depends on ls, add or rm
 
 	// fw
 	fw := t.group(root, "fw", "the egress allowlist (changes apply live)", "berth fw show acme", "berth fw allow acme pypi.org @python")

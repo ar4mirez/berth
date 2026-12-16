@@ -68,6 +68,30 @@ The repo stays registered, because reading it is a legitimate use.
 | `warn` | Nothing is blocked; unregistered items are logged in `/run/repo-policy.log` |
 | `off` | No checks |
 
+## An orchestrator's own checkouts
+
+A tool that runs work inside an org can make its own checkouts under `/workspace`, one per run, under names it picks.
+Under `enforce` they would be swept into quarantine mid-run. Don't relax the policy for that: allow their name prefix
+from the host, bound to one registered repo and to the relay the tool serves the code through.
+
+```bash
+berth repo add acme acme/webapp --no-clone              # the repo must be registered
+berth mount add acme runner /srv/runner/runner.sock /run/berth-mounts/runner/runner.sock   # then: berth restart acme
+berth repo checkouts acme add runner-1a2b3c- acme/webapp /usr/local/bin/runner /run/berth-mounts/runner
+berth repo checkouts acme                               # the prefixes, and whether each is active
+berth repo checkouts acme rm runner-1a2b3c-               # its folders are then quarantined again
+```
+
+- Folders named `runner-1a2b3c-…` may stay in `/workspace`, and Claude may work in them.
+- Their remote may be `ext::/usr/local/bin/runner git-relay /run/berth-mounts/runner/<socket> %S`, and no other `ext::`
+  remote. The socket directory must be in one of the org's socket mounts.
+- The relay program is its path inside the container. For a [pinned tool](tools.md) that path has the version in it,
+  so register it again after pinning a new version: the same prefix replaces its entry.
+- A running org applies a change within 30 seconds, and nothing restarts. Its container must run an image that has
+  managed checkouts.
+
+[Repo policy](../repo-policy.md#managed-checkouts) has the exact rules.
+
 ## Things to know
 
 - **Registered form:** a registered repo's URL is compared in a canonical form, `host/path`, lowercased, with no

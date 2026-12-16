@@ -23,6 +23,7 @@ const (
 // Files the container reads from /config (the host writes them under <org>/config/).
 const (
 	ReposFile      = Config + "/repos.txt"               // repo-policy.sh, repo-guard.js, the git guard
+	CheckoutsFile  = Config + "/checkouts.txt"           // repo-policy.sh (the sweep), repo-guard.js
 	FirewallFile   = Config + "/firewall.txt"            // init-firewall.sh
 	AuthorizedKeys = Config + "/authorized_keys"         // entrypoint.sh, installed for sshd
 	TTYDCredential = Config + "/secrets/ttyd_credential" // entrypoint.sh, ttyd -c

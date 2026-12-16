@@ -134,6 +134,7 @@ func TestDocumentsValidate(t *testing.T) {
 			Environment: []InspectVar{{Name: "GH_TOKEN", Source: InspectOrg, Kind: KindGitHubToken}},
 			Mounts:      []InspectMount{{Kind: "bind", Target: "/workspace", Flags: []string{}}}},
 		MountDoc{Schema: "berth.mount/v1", Org: "acme", Name: mount.Name, Source: mount.Source, Target: mount.Target, Mode: "rw"},
+		CheckoutDoc{Schema: "berth.checkout/v1", Org: "acme", Prefix: "runner-1a2b3c-", Repo: "github.com/acme/app", Relay: "/usr/local/bin/runner", SocketDir: "/run/berth-mounts/runner"},
 		Processes{Schema: "berth.processes/v1", Org: "acme", Processes: []ProcessInfo{proc}}, procDoc,
 		PlacementKeys{Schema: "berth.placement-keys/v1", Keys: []placement.PublicKey{{ID: "0123456789abcdef", Alg: "Ed25519", PublicKey: "MCowBQYDK2VwAyEA", NotAfter: "2026-12-04T18:15:00Z"}}},
 		Tools{Schema: "berth.tools/v1", Org: "acme", Tools: []PinnedTool{{Name: "gadget", Source: "github:acme/gadget", Version: "1.4.2", Installed: true}}}}

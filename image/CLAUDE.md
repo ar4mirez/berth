@@ -3,7 +3,7 @@
 You are running inside an isolated per-organization container managed by berth. Repos live in `/workspace`. The org name is in `/etc/claude-env/org`; use it wherever a command below says `<org>`. Commands marked "on the host" can't run in here: tell the user the exact command to run.
 
 ## Allowed repos
-- Only the repos listed in `/config/repos.txt` may be used. This is enforced: cloning, adding remotes, and reading or editing other folders under `/workspace` are blocked, git only fetches from and pushes to registered repos, and anything else placed in `/workspace` is moved out.
+- Only the repos listed in `/config/repos.txt` may be used. This is enforced: cloning, adding remotes, and reading or editing other folders under `/workspace` are blocked, git only fetches from and pushes to registered repos, and anything else placed in `/workspace` is moved out, except an orchestrator's checkouts that the host allowed by name prefix (`/config/checkouts.txt`).
 - If a task needs another repo, stop and ask the user to run on the host: `berth repo add <org> <owner/repo>`. Don't look for workarounds.
 
 ## Installing software

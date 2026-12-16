@@ -30,7 +30,7 @@ func TestCompletionFromStateRoot(t *testing.T) {
 		{[]string{"fw", "show", ""}, "acme globex"},
 		{[]string{"fw", "allow", ""}, "acme globex @mise @python @node @go @rust @ruby @docker @gitlab @bitbucket @aws @gcp @azure @debian"},
 		{[]string{"fw", "allow", "acme", "@go", ""}, "@mise @python @node @go @rust @ruby @docker @gitlab @bitbucket @aws @gcp @azure @debian"},
-		{[]string{"repo", ""}, "add new publish ls rm adopt sync audit policy"},
+		{[]string{"repo", ""}, "add new publish ls rm adopt sync audit policy checkouts"},
 		{[]string{"repo", "add", ""}, "acme globex"},
 		{[]string{"repo", "policy", "acme", ""}, "enforce warn off"},
 		{[]string{"env", ""}, "ls set unset accept migrate"},

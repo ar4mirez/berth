@@ -42,6 +42,7 @@ Docs: https://ar4mirez.github.io/berth/reference/commands/berth_repo/
 * [berth repo add](berth_repo_add.md)	 - register a repo and clone it
 * [berth repo adopt](berth_repo_adopt.md)	 - register folders already in /workspace
 * [berth repo audit](berth_repo_audit.md)	 - check /workspace against the registry
+* [berth repo checkouts](berth_repo_checkouts.md)	 - folders an orchestrator may make in /workspace, by name prefix, as checkouts of a registered repo
 * [berth repo ls](berth_repo_ls.md)	 - the registered repos, their state, and what isn't registered
 * [berth repo new](berth_repo_new.md)	 - create a repo on GitHub, register it and clone it
 * [berth repo policy](berth_repo_policy.md)	 - show or set what happens to unregistered repos (setting restarts a running org)

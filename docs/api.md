@@ -150,6 +150,9 @@ others take a JSON body.
 | `GET /v1/orgs/{org}/repos` | An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered | read | `berth repo ls` |
 | `POST /v1/orgs/{org}/repos` | Register a repository for an org and clone it into /workspace | write | `berth repo add` |
 | `DELETE /v1/orgs/{org}/repos/{dir}` | Unregister a repo from an org | write | `berth repo rm` |
+| `GET /v1/orgs/{org}/checkouts` | An org's [managed checkouts](repo-policy.md#managed-checkouts): the name prefixes, the repo and relay of each, and whether it is active | read | `berth repo checkouts` |
+| `PUT /v1/orgs/{org}/checkouts/{prefix}` | Allow folders under a name prefix as checkouts of one registered repo, with one relay remote; nothing restarts | write | `berth repo checkouts add` |
+| `DELETE /v1/orgs/{org}/checkouts/{prefix}` | Stop allowing a prefix; a running org quarantines its folders within 30 seconds | write | `berth repo checkouts rm` |
 | `GET /v1/orgs/{org}/env` | The names of an org's custom environment variables | read | `berth env ls` |
 | `GET /v1/orgs/{org}/inspect` | [What a running org's container holds](#what-a-container-holds): every variable by name with the kind of its value, and every mount | read | |
 | `GET /v1/orgs/{org}/packages` | The system packages an org's image adds, and that image | read | `berth pkg ls` |

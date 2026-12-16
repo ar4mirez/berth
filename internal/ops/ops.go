@@ -137,6 +137,11 @@ var Catalog = map[string]Op{
 		"adopt": write, "sync": write,
 		// policy: showing reads; setting a mode restarts a running org to apply it.
 		"policy": {Access: BySub, Subs: map[string]Op{"": readJSON, "<mode>": writeMay("restarts a running org to apply the policy")}},
+		// Managed checkouts: a running container reads the list; nothing restarts.
+		"checkouts": {Access: BySub, Subs: map[string]Op{
+			"": readJSON, "ls": readJSON, "list": readJSON,
+			"add": write, "rm": write, "remove": write,
+		}},
 	}},
 	"clone": write,
 	// System packages in an org's image (#106): the list is saved and the org's image built; the
