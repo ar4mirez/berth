@@ -88,6 +88,20 @@ jobs:
               [ "$(cat /run/dnsmasq.pid)" = "$pid" ] || { echo "dnsmasq restarted on an unchanged list"; exit 1; }
               echo "ok: names resolve through dnsmasq into the allowlist; other names and outside DNS are blocked"'
           docker network rm berth-fw-ci >/dev/null
+      - name: firewall - no way out around the allowlist (DNS, the bridge, telemetry hosts)
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); chmod 777 "$cfg"
+          docker network create berth-egress-ci >/dev/null
+          # What the org must not reach: a listener on the host (the bridge gateway) and a neighbour.
+          python3 -I -m http.server 8099 --bind 0.0.0.0 --directory "$(mktemp -d)" >/dev/null 2>&1 & web=$!
+          docker run -d --name berth-egress-peer --network berth-egress-ci --entrypoint node berth-image-ci \
+            -e 'require("http").createServer((q, s) => s.end("peer")).listen(8000)' >/dev/null
+          peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' berth-egress-peer)
+          docker run --rm --network berth-egress-ci --cap-add NET_ADMIN --cap-add NET_RAW \
+            -e "PEER_IP=$peer" -e GATEWAY_PORT=8099 -v "$cfg:/config" \
+            -v "$PWD/test/image/firewall_egress.sh:/firewall_egress.sh:ro" --entrypoint bash berth-image-ci /firewall_egress.sh
+          kill "$web"; docker rm -f berth-egress-peer >/dev/null; docker network rm berth-egress-ci >/dev/null
       - name: firewall - an entry dnsmasq can't use is skipped, and DNS stays up (#104)
         run: |
           set -euo pipefail
