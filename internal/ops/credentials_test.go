@@ -91,3 +91,60 @@ func TestMediatedEnv(t *testing.T) {
 		}
 	}
 }
+
+// TestCredentialCheck: what isn't a credential and what still is, with the check that says so.
+func TestCredentialCheck(t *testing.T) {
+	random62 := fixtureRandom                             // letters and digits
+	random64 := "wJalrXUtnFEMI/K7MDENG+bPxRfiCYFIXTURE==" // base64
+	hex32 := "3f9a1c0d2b4e6f803f9a1c0d2b4e6f80"
+	uuid := "9b2f6c1e-4a7d-4f0b-9c3e-1d5a8b7c6e2f"
+	type variable struct{ name, value, check string }
+	cases := []variable{
+		{"ACME_RUN", "socket-path-221-r2#1", ""},
+		{"ACME_GOAL", "Serve on $XDG_RUNTIME_DIR/acme/acme.sock and stop.", ""},
+
+		{"SERVICE_API_KEY", "socket-path-221-r2#1", checkName},
+		{"SERVICE_SECRET", "$XDG_RUNTIME_DIR/acme/acme.sock", checkName},
+		{"GH_TOKEN", "placeholder", checkName},
+		{"SOME_TOKEN", random62, checkEntropy},
+		{"SOME_TOKEN", "gh" + "p_R4nd0mFixtureValueForTests0123456789", checkShape},
+
+		{"V", "gh" + "s_R4nd0mFixtureValueForTests0123456789#1", checkShape},
+		{"V", "$K=sk-" + "ant-api03-FixtureFixtureFixture", checkShape},
+		{"V", "sk-" + "ant-oat01-FixtureFixtureFixture#r2", checkShape},
+		{"V", "AKIA" + "ABCDEFGHIJKLMNOP#1", checkShape},
+		{"V", "$HOME/eyJ" + "hbGciOiJub25lIn0.eyJzdWIiOiJ4In0.c2lnbmF0dXJl", checkShape},
+		{"V", "https://hooks.example.com/services/T000/" + random62, checkShape},
+
+		{"V", hex32, checkHex},
+		{"V", uuid, checkHex},
+		{"V", "$HOME/" + hex32, checkHex},
+		{"V", "$XDG_RUNTIME_DIR/acme/" + hex32, checkHex},
+
+		{"V", random62, checkEntropy},
+		{"V", random64, checkEntropy},
+		{"V", "$" + random62, checkEntropy},
+		{"V", "$" + random64, checkEntropy},
+		{"V", "#" + random62, checkEntropy},
+		{"V", random62[:12] + "#" + random62[12:], checkEntropy},
+		{"V", random62 + "#1", checkEntropy},
+		{"V", "$HOME/" + random62, checkEntropy},
+		{"V", "$XDG_RUNTIME_DIR/acme/" + random62, checkEntropy},
+		{"V", "goal#$" + random62, checkEntropy},
+	}
+	// The token variables, and the shapes with a '#' or a '$' against them, stay credentials.
+	for _, c := range tokenShapes {
+		cases = append(cases, variable{"DEPLOY_SECRET", c.value, checkName})
+		// Base64's padding goes first: what follows an "=" is read as an assignment's value.
+		for _, v := range []string{c.value, strings.TrimRight(c.value, "=") + "#1", "$" + c.value} {
+			if CredentialCheck("V", v) == "" {
+				t.Errorf("%s: a %s with %d characters is no longer a credential", c.name, c.kind, len(v))
+			}
+		}
+	}
+	for i, c := range cases {
+		if got := CredentialCheck(c.name, c.value); got != c.check {
+			t.Errorf("case %d (%s): %q, want %q", i, c.name, got, c.check)
+		}
+	}
+}

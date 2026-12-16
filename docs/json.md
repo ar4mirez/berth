@@ -605,7 +605,7 @@ as a file and in the container's configuration too, say. A consumer should judge
 | `anthropic-key` | holds an Anthropic API key or a Claude token (`sk-ant-`) |
 | `openai-key` | holds an OpenAI key (`sk-`, `sk-proj-`, `sk-svcacct-`, `sk-admin-`) |
 | `other` | holds a credential of another known shape (AWS, Google, Slack, Stripe, GitLab, npm, Hugging Face, OpenRouter, age, a JSON web token), or a URL that carries a password, or a random-looking user name, path segment or query parameter (a webhook) |
-| `generic-high-entropy-secret` | has a long random-looking word: 20 characters or more of mixed kinds, 32 hex digits or more, or a UUID. A commit hash or an id reads as one too |
+| `generic-high-entropy-secret` | has a long random-looking word: 20 characters or more of mixed kinds, 32 hex digits or more, or a UUID. A commit hash or an id reads as one too. A name made of words (joined by `-`, `_`, `.`, `/` or `#`) and a path, under a `$VARIABLE` too, don't |
 | `unknown` | couldn't be read |
 
 ## `berth.tools/v1`: `tool ls <org>`

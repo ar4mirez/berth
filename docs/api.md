@@ -307,15 +307,18 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
   [files](secrets.md) without: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN` and the
   GitHub Enterprise ones; any name with `API_KEY`, `APIKEY`, `SECRET`, `PASSWORD` or `PASSWD` as a word in it; and any
   value [`inspect`](#what-a-container-holds) would give a kind other than `none`. A `*_TOKEN` variable holding none of
-  those, such as a placeholder a gateway expects, is given. A line with no `=`, and a value that refers to another
-  variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
+  those, such as a placeholder a gateway expects, is given, and so is a name written with `#` (`socket-path-221-r2#1`):
+  it isn't a random-looking word, any more than a path under a variable (`$XDG_RUNTIME_DIR/acme/acme.sock`) is. A line
+  with no `=`, and a value that refers to another variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
   start. `up`, `restart` and `org credentials` name what was left out. Nothing is changed on the host.
 - **Going back to `stored`** (`{"mode":"stored"}`, or `berth org credentials acme stored`) gives the container its
   credential-store mounts and credential variables again at its next up or restart.
 - **Setting either mode** needs the same access as berth's other org settings (a `write` route) and restarts nothing.
 - **What would give the container a credential is refused** (409, `state`): `account token`, `signin`, `login` and
   `gh`, `org password rotate`, `env set` and `env accept` of a secret, `org remote restart`, `org handback` (ccenv has
-  no such mode), and a [supervised process](#supervised-processes) started with a credential in its `env`.
+  no such mode), and a [supervised process](#supervised-processes) started with a credential in its `env`. A refusal
+  of a variable names it and the check that matched, never its value: `credential-like name`, `token shape`, `hex`
+  (32 hex digits or more, or a UUID) or `entropy`.
 - **What doesn't run:** Remote Control (its state is `off`) and the browser terminal, which has no password. sshd,
   the shared tmux session, the firewall, the repo policy, pinned tools and supervised processes run as before.
 - **What doesn't last:** nothing under `/home/node` but `.mise` outlives the container, so Claude's history and

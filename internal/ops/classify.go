@@ -59,7 +59,10 @@ var (
 	hexValue   = regexp.MustCompile(`^[0-9a-fA-F]{32,}$`)
 	// address is an email address or a host name: long and mixed, and not a secret.
 	address = regexp.MustCompile(`^([A-Za-z0-9._%+-]+@)?([a-z0-9-]+\.)+[a-z]{2,}$`)
-	// word is one piece of a name written with -, _, . or /, as in claude-opus-4-20250514.
+	// variableDir is a path's first segment that names a variable, as in $XDG_RUNTIME_DIR/acme.
+	// Capitals only, as the shell's variables are written: random text seldom starts that way.
+	variableDir = regexp.MustCompile(`^\$[A-Z_][A-Z0-9_]*/`)
+	// word is one piece of a name written with -, _, ., / or #, as in claude-opus-4-20250514.
 	word = regexp.MustCompile(`^([a-z]+|[A-Z]+|[A-Z][a-z]+|[0-9]+|v[0-9]+|[A-Za-z]{1,6}[0-9]{1,3})$`)
 	// wordRun is what a secret is made of: base64, base64url, and the punctuation passwords take.
 	wordRun = regexp.MustCompile(`^[A-Za-z0-9+/=_.~!@#$%^&*-]+$`)
@@ -83,14 +86,30 @@ func ClassifyValue(name, value string) string {
 	case otherKeys.MatchString(value), urlSecret(value):
 		return KindOtherCredential
 	}
+	if randomWords(value) != "" {
+		return KindHighEntropy
+	}
+	return KindNone
+}
+
+// The checks CredentialCheck names.
+const (
+	checkName    = "credential-like name"
+	checkShape   = "token shape"
+	checkHex     = "hex"
+	checkEntropy = "entropy"
+)
+
+// randomWords is which check finds a word of value random (checkHex or checkEntropy), or "".
+func randomWords(value string) string {
 	for _, f := range strings.FieldsFunc(value, func(r rune) bool {
 		return strings.ContainsRune(" \t\r\n,;:\"'`()[]{}<>|", r)
 	}) {
-		if highEntropy(f) {
-			return KindHighEntropy
+		if check := randomness(f); check != "" {
+			return check
 		}
 	}
-	return KindNone
+	return ""
 }
 
 // urlSecret is whether value holds a URL that carries a secret: a password, or a random-looking
@@ -129,26 +148,38 @@ func urlSecret(value string) bool {
 	return false
 }
 
-// highEntropy is whether one word of a value looks random: 20 characters or more that mix at least
-// two of small letters, capitals and digits with 3.5 bits of entropy each, or 32 hex digits or
-// more, or a UUID. A URL, a path, an address, a name made of words and a NAME=value pair's name
-// are not.
-func highEntropy(s string) bool {
+// highEntropy is whether one word of a value looks random (randomness).
+func highEntropy(s string) bool { return randomness(s) != "" }
+
+// randomness is why one word of a value looks random, or "": checkEntropy for 20 characters or
+// more that mix at least two of small letters, capitals and digits with 3.5 bits of entropy each,
+// checkHex for 32 hex digits or more, or a UUID. A URL, a path (under a $VARIABLE too), an
+// address, a name made of words and a NAME=value pair's name are not.
+func randomness(s string) string {
 	if _, v, ok := strings.Cut(s, "="); ok && strings.Trim(v, "=") != "" {
 		s = v // a flag or an assignment: what it is set to
 	}
 	if len(s) < 20 || !wordRun.MatchString(s) || strings.Contains(s, "//") {
-		return false
+		return ""
 	}
 	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "~/") ||
 		(strings.HasPrefix(s, "/") && strings.Count(s, "/") > 1) {
-		return false // a path
+		return "" // a path
+	}
+	if dir := variableDir.FindString(s); dir != "" {
+		// A path under a variable. Each segment is still judged, so that $X/<secret> is one.
+		for _, segment := range strings.Split(s[len(dir):], "/") {
+			if check := randomness(segment); check != "" {
+				return check
+			}
+		}
+		return ""
 	}
 	if uuidValue.MatchString(s) || hexValue.MatchString(s) {
-		return true
+		return checkHex
 	}
 	if address.MatchString(s) || madeOfWords(s) {
-		return false
+		return ""
 	}
 	var lower, upper, digit int
 	count := map[rune]int{}
@@ -164,19 +195,22 @@ func highEntropy(s string) bool {
 		}
 	}
 	if lower+upper+digit < 2 {
-		return false
+		return ""
 	}
 	bits := 0.0
 	for _, n := range count {
 		p := float64(n) / float64(len(s))
 		bits -= p * math.Log2(p)
 	}
-	return bits >= 3.5
+	if bits < 3.5 {
+		return ""
+	}
+	return checkEntropy
 }
 
-// madeOfWords is whether s is a name: two or more words or numbers joined by -, _, . or /.
+// madeOfWords is whether s is a name: two or more words or numbers joined by -, _, ., / or #.
 func madeOfWords(s string) bool {
-	parts := strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("-_./", r) })
+	parts := strings.FieldsFunc(s, func(r rune) bool { return strings.ContainsRune("-_./#", r) })
 	if len(parts) < 2 {
 		return false
 	}
