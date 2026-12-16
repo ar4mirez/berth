@@ -60,6 +60,9 @@ RUN usermod -p '*' node \
     && mkdir -p /workspace /home/node/.claude /home/node/.mise /run/sshd /etc/ssh/authorized_keys \
     && chown -R node:node /workspace /home/node
 
+# dnsmasq's own user: only it may ask the resolver outside the container (init-firewall.sh).
+RUN useradd --system --uid 453 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin berth-dns
+
 # The pinned version: the registry's integrity for it must be the pinned one, and npm then checks
 # the tarball against it. A version set in org.env is installed as asked (npm still verifies it).
 RUN v="${CLAUDE_CODE_VERSION:-$CLAUDE_CODE_PINNED}" \

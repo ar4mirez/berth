@@ -79,6 +79,9 @@ Each container starts with **default-deny egress**. What's always allowed:
 - npm;
 - whatever the org's `config/firewall.txt` lists: domains, IPs or CIDRs, and presets such as `@python` or `@go`.
 
+A name that isn't on the list doesn't resolve, and the org's own network (the host's bridge gateway included) is not
+open.
+
 The allowlist is re-resolved every five minutes, because CDN addresses change. Changes apply live, with no restart.
 See [Firewall](guides/firewall.md).
 

@@ -2,7 +2,10 @@
 
 ## A host is blocked
 
-**Symptom:** a download, API call or package install fails with a connection error inside the org.
+**Symptom:** a download, API call or package install fails inside the org, with a connection error or a name that
+doesn't resolve (`Could not resolve host`, `EAI_AGAIN`). A name the allowlist doesn't have is refused, so both mean the
+same thing. So does a service on the host, or on the org's network, that is no longer reachable
+([The host and the org's network](guides/firewall.md#the-host-and-the-orgs-network)).
 
 1. **Test it.** `berth fw test acme <host>` shows whether the org can reach the host now.
 2. **Allow it.** `berth fw allow acme <host>` (or a preset: `berth fw presets acme`). It applies at once.
@@ -15,7 +18,7 @@ See [The firewall](guides/firewall.md).
 
 ## Nothing resolves
 
-**Symptom:** every name fails inside the org (`Could not resolve host`, `EAI_AGAIN`), Remote Control shows
+**Symptom:** every name fails inside the org, listed ones too (`Could not resolve host`, `EAI_AGAIN`), Remote Control shows
 `restarting`, and `berth fw show acme` shows `live: on 12 (DNS not answering)`.
 
 The org's lookups go to the resolver Docker gave its container, and to no other.

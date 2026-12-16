@@ -130,14 +130,18 @@ jobs:
               # The 5-minute refresh keeps dnsmasq, and still reports the skipped entries.
               pid=$(cat /run/dnsmasq.pid); rc=0; init-firewall.sh apply >/dev/null 2>&1 || rc=$?
               [ "$rc" = 3 ] && [ "$(cat /run/dnsmasq.pid)" = "$pid" ] || { echo "second apply: exit $rc, or dnsmasq restarted"; exit 1; }
-              # dnsmasq cannot start: names still resolve, through the container'"'"'s own resolver.
+              # dnsmasq cannot start: nothing resolves, rather than through the resolver outside, which
+              # would forward any name. The next apply brings it back.
               mkdir /tmp/stub; printf "#!/bin/sh\ncase \" \$* \" in *\" --test \"*) exec /usr/sbin/dnsmasq \"\$@\" ;; esac\nexit 2\n" > /tmp/stub/dnsmasq; chmod +x /tmp/stub/dnsmasq
               kill "$pid"; sleep 0.3
               rc=0; PATH=/tmp/stub:$PATH init-firewall.sh apply >/dev/null 2>&1 || rc=$?
-              [ "$rc" = 3 ] && grep -q "no DNS allowlisting" /run/firewall.status || { echo "no dnsmasq: exit $rc, status $(cat /run/firewall.status)"; exit 1; }
-              ! grep -qx "nameserver 127.0.0.1" /etc/resolv.conf || { echo "resolv.conf still points at a dnsmasq that is not running"; exit 1; }
+              [ "$rc" = 3 ] && grep -q "dnsmasq isn.t running" /run/firewall.status || { echo "no dnsmasq: exit $rc, status $(cat /run/firewall.status)"; exit 1; }
+              grep -qx "nameserver 127.0.0.1" /etc/resolv.conf || { echo "resolv.conf points past dnsmasq"; exit 1; }
+              if runuser -u node -- dig +short +time=2 +tries=1 example.com | grep -qE "^[0-9]"; then echo "a name resolves without dnsmasq"; exit 1; fi
+              rc=0; init-firewall.sh apply >/dev/null 2>&1 || rc=$?
+              [ "$rc" = 3 ] || { echo "after dnsmasq came back: exit $rc"; exit 1; }
               curl -fsS -o /dev/null --max-time 15 https://example.com
-              echo "ok: bad entries are skipped and reported; DNS stays up with and without dnsmasq"'
+              echo "ok: bad entries are skipped and reported; without dnsmasq nothing resolves, and it comes back"'
           docker network rm berth-bad-ci >/dev/null
       - name: firewall - applies run one at a time, and each change leaves dnsmasq running (#149)
         run: |
@@ -167,7 +171,7 @@ jobs:
       - name: firewall - DNS when Docker forwards to a resolver that isn't loopback (#98)
         run: |
           set -euo pipefail
-          cfg=$(mktemp -d); printf 'mode on\nexample.com\n' > "$cfg/firewall.txt"
+          cfg=$(mktemp -d); printf 'mode on\nexample.com\niana.org\nietf.org\nrfc-editor.org\nw3.org\n' > "$cfg/firewall.txt"
           docker network create berth-dns-ci >/dev/null
           # --dns makes Docker's own DNS (127.0.0.11) forward to 1.1.1.1 from the container's network
           # namespace, through the firewall's chain: the case that had no DNS at all.
@@ -178,9 +182,12 @@ jobs:
               fresh() { dig +short +time=3 +tries=1 "$@" | grep -E "^[0-9.]+$" | head -1; }   # a name nothing looked up yet
               init-firewall.sh apply
               [ "$(cat /run/firewall.status)" = "$(cut -d" " -f1,2 /run/firewall.status)" ] || { echo "status: $(cat /run/firewall.status)"; exit 1; }
-              iptables -S CLAUDE-EGRESS | grep -q -- "-d 1.1.1.1/32 -p udp -m udp --dport 53 -j ACCEPT" || { echo "no port-53 rule for the ExtServer"; exit 1; }
+              # Docker'"'"'s resolver forwards as root; dnsmasq is the only other one that may ask.
+              iptables -S CLAUDE-EGRESS | grep -q -- "-d 1.1.1.1/32 -p udp -m udp --dport 53 -m owner --uid-owner 0 -j ACCEPT" || { echo "no port-53 rule for the ExtServer"; exit 1; }
               [ -n "$(fresh www.iana.org)" ] || { echo "no DNS after the rules are in place"; exit 1; }
-              [ -n "$(fresh @127.0.0.11 www.ietf.org)" ] || { echo "Docker DNS cannot reach its upstream"; exit 1; }
+              ask() { runuser -u "$1" -- dig +short +time=3 +tries=1 "${@:2}" | grep -E "^[0-9.]+$" | head -1; }
+              [ -n "$(ask berth-dns @127.0.0.11 www.ietf.org)" ] || { echo "Docker DNS cannot reach its upstream"; exit 1; }
+              if [ -n "$(ask node @127.0.0.11 example.org)$(ask node @1.1.1.1 example.org)" ]; then echo "node asks past dnsmasq"; exit 1; fi
               curl -fsS -o /dev/null --max-time 15 https://example.com
               if [ -n "$(fresh @9.9.9.9 example.net)" ]; then echo "another resolver is reachable"; exit 1; fi
               # The 5-minute rebuild runs with the rules in place: still DNS, and the same allowlist.
@@ -204,10 +211,12 @@ jobs:
               cp /up/resolv.conf.upstream /run/resolv.conf.upstream
               init-firewall.sh apply >/dev/null
               rules=$(iptables -S CLAUDE-EGRESS)
-              grep -q -- "-d 10.9.8.6/32 -p udp -m udp --dport 53 -j ACCEPT" <<<"$rules" && grep -q -- "-d 10.9.8.6/32 -p tcp -m tcp --dport 53 -j ACCEPT" <<<"$rules" || { echo "no rule for 10.9.8.6"; exit 1; }
+              for p in udp tcp; do for uid in 453 0; do
+                grep -q -- "-d 10.9.8.6/32 -p $p -m $p --dport 53 -m owner --uid-owner $uid -j ACCEPT" <<<"$rules" || { echo "no $p rule for 10.9.8.6, uid $uid"; exit 1; }
+              done; grep -q -- "-d 10.9.8.6/32 -p $p -m $p --dport 53 -j REJECT" <<<"$rules" || { echo "10.9.8.6 is open to others ($p)"; exit 1; }; done
               if grep -q "10.9.8.7" <<<"$rules"; then echo "a host(...) resolver got a rule"; exit 1; fi
               if ip6tables -S OUTPUT >/dev/null 2>&1; then
-                ip6tables -S OUTPUT | grep -q -- "-d fd00::53/128 -p udp -m udp --dport 53 -j ACCEPT" || { echo "no ip6tables rule for fd00::53"; exit 1; }
+                ip6tables -S OUTPUT | grep -q -- "-d fd00::53/128 -p udp -m udp --dport 53 -m owner --uid-owner 453 -j ACCEPT" || { echo "no ip6tables rule for fd00::53"; exit 1; }
               fi
               echo "ok: ExtServers are parsed: plain addresses get a rule, host(...) ones none"'
           docker network rm berth-dns-ci >/dev/null

@@ -23,4 +23,9 @@ if [ "$(id -u node):$(id -g node)" != "$_cur_uid:$_cur_gid" ]; then
     -o \( -uid "$_cur_uid" -o -gid "$_cur_gid" \) -exec chown -h node:node {} +
   unset _skip
 fi
-unset _want_uid _want_gid _cur_uid _cur_gid
+# The firewall tells dnsmasq (berth-dns) from node by uid (init-firewall.sh): they never share one.
+_dns_uid=$(id -u berth-dns)
+if [ "$_dns_uid" = "$(id -u node)" ]; then
+  sed -i -E "s/^berth-dns:([^:]*):[0-9]+:/berth-dns:\1:$((_dns_uid + 1)):/" /etc/passwd
+fi
+unset _want_uid _want_gid _cur_uid _cur_gid _dns_uid
