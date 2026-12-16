@@ -62,7 +62,7 @@ func TestBerthFwNarrow(t *testing.T) {
 			silent: []string{"  @python\n  example.com"}},
 		{name: "show, a narrow that didn't finish", args: []string{"fw", "acme", "show"}, files: owned,
 			rules:  running("acme", status("on 0 narrowed (not applied yet)"), narrowList),
-			out:    []string{"NARROWING DID NOT FINISH", "fw acme reload"},
+			out:    []string{"A NARROW OR UNNARROW DID NOT FINISH", "fw acme reload"},
 			silent: []string{"are allowed"}},
 		{name: "show, not narrowed", args: []string{"fw", "acme", "show"}, files: owned, rules: running("acme", status("on 42"), narrowList),
 			out: []string{"live: on 42"}, silent: []string{"NARROWED"}},

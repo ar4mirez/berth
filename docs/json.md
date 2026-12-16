@@ -258,7 +258,7 @@ shows the same case as `(listed but missing)`.
 - `live` is the running container's `/run/firewall.status` (`on <N>` or `off`). It's `unknown` if it can't be read,
   and `null` when the org is down. A note in parentheses follows when the list applied with a problem:
   `on 187 (1 skipped)`, `on 187 (dnsmasq isn't running, DNS not answering)`.
-- `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"provider": "anthropic", "entries": ["@provider", "proxy.golang.org"], "applied": true}`, and `live` then reads `on 14 narrowed`. `provider` is the provider an `@provider` entry stands for. `applied` is `false` while setting the list hasn't finished (`live` reads `on 0 narrowed (not applied yet)`): the rules from before may still be in force. It is `null` when there is none, or the org is down. A list the container can't read is `{"provider": "", "entries": [], "applied": true}`: nothing is allowed.
+- `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"provider": "anthropic", "entries": ["@provider", "proxy.golang.org"], "applied": true}`, and `live` then reads `on 14 narrowed`. `provider` is the provider an `@provider` entry stands for. `applied` is `false` while a narrow or unnarrow hasn't finished (`live` reads `on 0 narrowed (not applied yet)`): the rules in force may not match the list. It is `null` when there is none, or the org is down. A list the container can't read is `{"provider": "", "entries": [], "applied": true}`: nothing is allowed.
 - An empty allowlist is `"entries": []` with exit 0. The text output exits 1 in that case, as ccenv does.
 
 ## `berth.hosts/v1`: `host ls`

@@ -188,7 +188,7 @@ func TestViews(t *testing.T) {
 }
 
 // TestNarrowView: the firewall tab says a narrow list is in force only when it is: one whose setting
-// didn't finish may leave the wider rules from before in force.
+// or unnarrow that didn't finish may leave other rules in force.
 func TestNarrowView(t *testing.T) {
 	for _, c := range []struct {
 		name      string
@@ -198,7 +198,7 @@ func TestNarrowView(t *testing.T) {
 		{"in force", &ops.FirewallNarrow{Provider: "anthropic", Entries: []string{"pypi.org", "@provider"}, Applied: true},
 			"NARROWED: only pypi.org @provider (@provider is anthropic)", "DID NOT FINISH"},
 		{"not finished", &ops.FirewallNarrow{Provider: "anthropic", Entries: []string{"pypi.org"}},
-			"NARROWING DID NOT FINISH", "NARROWED"},
+			"A NARROW OR UNNARROW DID NOT FINISH", "NARROWED"},
 		{"can't be read", &ops.FirewallNarrow{Entries: []string{}, Applied: true},
 			"NARROWED: nothing is allowed", "NARROWED: only"},
 	} {

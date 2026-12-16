@@ -135,8 +135,8 @@ type FirewallNarrow struct {
 	Provider string `json:"provider"`
 	// Entries are its hosts, addresses, @presets and @provider, as they were given.
 	Entries []string `json:"entries"`
-	// Applied is false while setting the list hasn't finished: the rules from before may still be
-	// in force.
+	// Applied is false while a narrow or unnarrow hasn't finished: the rules in force may not match
+	// the list.
 	Applied bool `json:"applied"`
 }
 

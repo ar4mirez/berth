@@ -154,7 +154,7 @@ While an org is narrowed:
 - **It stays until `fw unnarrow`, or until the container is recreated** (`up`, `restart`, or `down` then `up`). It survives a restart of the container, and whoever set it going away. The list is root's, in the container, so nothing running as `node` can change it.
 - **A list that can't be read allows nothing,** until `fw narrow` sets it again or `fw unnarrow` clears it.
 
-`narrow` succeeds only when the container says the list is in force (`fw show` says `NARROWING DID NOT FINISH` when setting it was cut short, and the rules from before may still be in force), so a program that runs something behind it must not run it when `narrow` fails. It needs the org running. An org whose container was created by a berth from before `narrow` can't be narrowed until it is restarted, and `narrow` says so.
+`narrow` succeeds only when the container says the list is in force (`fw show` says `A NARROW OR UNNARROW DID NOT FINISH` when either was cut short: the rules in force may not match the list, and `fw reload` applies it), so a program that runs something behind it must not run it when `narrow` fails. It needs the org running. An org whose container was created by a berth from before `narrow` can't be narrowed until it is restarted, and `narrow` says so.
 
 Through the [API](../api.md), both need the `admin` scope, and no MCP server offers them: the list is the caller's to choose, so it can add a host as well as take hosts away. A caller with the `restart` scope can recreate a container, which drops its list.
 

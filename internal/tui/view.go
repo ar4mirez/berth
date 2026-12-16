@@ -215,7 +215,7 @@ func (m *Model) detailView() (body, keys string) {
 		if n := d.Firewall.Narrow; n != nil {
 			switch {
 			case !n.Applied:
-				b.WriteString("  NARROWING DID NOT FINISH: the rules from before may still be in force. Apply it with: berth fw " + m.open + " reload\n\n")
+				b.WriteString("  A NARROW OR UNNARROW DID NOT FINISH: the firewall in force may not match what is shown. Apply it with: berth fw " + m.open + " reload\n\n")
 			case len(n.Entries) == 0:
 				b.WriteString("  NARROWED: nothing is allowed: the narrow list can't be read. The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
 			default:

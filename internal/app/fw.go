@@ -274,7 +274,7 @@ func (a *App) showNarrow(o string, n *ops.FirewallNarrow) {
 		return
 	}
 	if !n.Applied {
-		sayf(a.Stdout, "NARROWING DID NOT FINISH: the rules from before may still be in force. Apply it with: %s fw %s reload\n", Tool, o)
+		sayf(a.Stdout, "A NARROW OR UNNARROW DID NOT FINISH: the firewall in force may not match what is shown. Apply it with: %s fw %s reload\n", Tool, o)
 		return
 	}
 	if len(n.Entries) == 0 {
