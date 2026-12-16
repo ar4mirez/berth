@@ -87,6 +87,9 @@ func subOf(cmd string, args []string) string {
 	case "fw", "env", "password", "remote", "pkg", "mount", "proc", "tool": // <cmd> <org> <sub>
 		return at(1)
 	case "repo": // repo <sub> <org> [mode]
+		if at(0) == "checkouts" { // repo checkouts <org> [ls|add|rm]
+			return "checkouts/" + at(2)
+		}
 		if at(0) == "policy" {
 			if at(2) != "" {
 				return "policy/<mode>"

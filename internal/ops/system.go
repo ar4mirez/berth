@@ -43,6 +43,8 @@ type System interface {
 	Stat(p string) (fs.FileInfo, error)
 	IsFile(p string) bool
 	IsDir(p string) bool
+	// RealDir is `[ -d p ] && [ ! -L p ]`.
+	RealDir(p string) bool
 	// Exists is `[ -e ]`. DirNames is every entry of a directory, hidden ones too, unsorted.
 	// FileSize is a file's size and when it was last written (ok is false if it can't be read).
 	Exists(p string) bool

@@ -71,6 +71,7 @@ uses to refuse writes under `--read-only`.
 | `org_logs` | the last lines of an org's container log (100 by default, at most 1000) | |
 | `firewall_show`, `firewall_presets`, `firewall_test` | the allowlist and live status; the presets; whether the org can reach a host now | |
 | `repos_list` | registered repos, their state, and what isn't registered | |
+| `checkouts_list` | an org's [managed checkouts](../repo-policy.md#managed-checkouts), and whether each is active | |
 | `env_list` | the names of an org's variables | |
 | `org_inspect` | the kind of value in each variable of a running org's container, and its mounts; never a value | |
 | `packages_list`, `package_presets` | the system packages an org's image adds; the @presets and what each stands for | |
@@ -82,6 +83,7 @@ uses to refuse writes under `--read-only`.
 | `backups_list`, `schedule_status` | the backup files here; the nightly schedule | |
 | `firewall_allow`, `firewall_deny` | add or remove allowlist entries, applied live | `--allow-writes` |
 | `repo_add`, `repo_remove` | register and clone a repo; unregister one (its folder goes to quarantine, not deleted) | `--allow-writes` |
+| `checkout_set`, `checkout_remove` | allow an orchestrator's checkouts by name prefix, bound to a registered repo; stop allowing them | `--allow-writes` |
 | `backup_create` | an encrypted backup of orgs on this machine | `--allow-writes`, and a backup key (`berth backup keygen`) |
 | `firewall_on`, `firewall_off`, `firewall_reload` | turn the egress firewall on or off; apply the allowlist again, resolving its names anew | `--allow-writes` |
 | `repo_sync` | clone the registered repos that aren't in /workspace yet | `--allow-writes` |

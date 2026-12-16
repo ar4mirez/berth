@@ -42,6 +42,8 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"CLAUDE_CONFIG_DIR", dockerfile, "CLAUDE_CONFIG_DIR=" + ClaudeDir},
 		{"repos.txt (repo-policy.sh)", policy, `REPOS_FILE="${REPOS_FILE:-` + ReposFile + `}"`},
 		{"repos.txt (repo-guard.js)", guard, "const REPOS = '" + ReposFile + "';"},
+		{"checkouts.txt (repo-policy.sh)", policy, "CHECKOUTS_FILE=" + CheckoutsFile + "\n"},
+		{"checkouts.txt (repo-guard.js)", guard, "const CHECKOUTS = '" + CheckoutsFile + "';"},
 		{"firewall.txt", firewall, "CONF=" + FirewallFile + "\n"},
 		{"firewall status", firewall, "STATUS=" + FirewallStatus + "\n"},
 		{"firewall presets subcommand, apply the default", firewall, `if [ "${1:-apply}" = "presets" ]; then`},

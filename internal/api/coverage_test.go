@@ -35,6 +35,7 @@ var notServed = map[string]string{
 	"tool ":      alias + "tool ls", "tool list": alias + "tool ls", "tool remove": alias + "tool rm",
 	"proc logs": "served as its own stream: GET /v1/orgs/{org}/processes/{name}/logs/follow",
 	"repo list": alias + "repo ls", "repo remove": alias + "repo rm", "repo create": alias + "repo new",
+	"repo checkouts/": alias + "repo checkouts/ls", "repo checkouts/list": alias + "repo checkouts/ls", "repo checkouts/remove": alias + "repo checkouts/rm",
 	"repo policy/": alias + "repo ls, which has the policy", "remote ": alias + "remote status", "password ": alias + "password show",
 	"schedule --off": alias + "schedule off", "schedule now": alias + "schedule run", "host guard/": alias + "host guard/status",
 	"host reconcile/": cloud,

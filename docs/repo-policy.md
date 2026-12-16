@@ -104,6 +104,56 @@ lines, lines whose first field starts with `#`, and lines without a URL are igno
 - A URL with no canonical form keeps `<dir>` registered, with canonical form `-` in
   `repo_entries` output, and matches nothing.
 
+## Managed checkouts
+
+An orchestrator that runs work inside an org makes its own checkouts under `/workspace`, and names them itself, so
+they can't be listed in `repos.txt` in advance. `config/checkouts.txt` allows them by name prefix. It is written from
+the host only (`berth repo checkouts`), and the container reads it from the read-only `/config`, like `repos.txt`.
+
+One entry per line, fields separated as in `repos.txt`:
+
+```text
+<dir prefix>  <repo>              <relay program>     <socket dir>
+runner-1a2b3c-  github.com/acme/app /usr/local/bin/runner /run/berth-mounts/runner
+```
+
+A line must keep every rule, or it allows nothing. It has exactly four fields:
+
+| Field | Rule |
+|---|---|
+| dir prefix | `[A-Za-z0-9._-]`, starting with a letter or digit and ending in `-` |
+| repo | it has a canonical form (above), **and that form is registered in `repos.txt`** |
+| relay program | an absolute path of `[A-Za-z0-9._+@/-]`, with no `.`, `..` or empty segment, not under `/workspace` or `/tmp` |
+| socket dir | the same kind of path, under `/run/berth-mounts/` |
+
+A folder is a **managed checkout** when its name is made of `[A-Za-z0-9._-]`, starts with an entry's prefix and is
+longer than it, and isn't registered by name in `repos.txt`. It is then treated as a clone of the entry's repo:
+
+- **The workspace sweep** leaves it, if it is a real folder. A file or a symbolic link with such a name is swept as
+  any other.
+- **Claude's hook** lets Claude work in it.
+- **Its remote is set by the orchestrator, not in a tool call.** The orchestrator makes the checkout from its own
+  process, with the entry's relay as origin:
+  `git -c protocol.ext.allow=always clone -c protocol.ext.allow=always -- "ext::<relay program> git-relay <socket dir>/<socket> %S" <dir>`.
+  The second `-c` writes `protocol.ext.allow=always` into the checkout's own config, so ordinary git by remote name
+  (`git status`, `commit`, `fetch`, `pull`, `push origin HEAD`) works in it. That setting is the orchestrator's to make
+  when it makes the checkout: nothing in the image sets it, and nothing in the container should be changed to work
+  around a checkout that lacks it. Claude's hook accepts no command that names `ext::`, in a checkout or anywhere else,
+  as before.
+- **The relay program and socket dir** are checked when the entry is registered (the socket dir must be in one of the
+  org's socket mounts), and an entry that breaks a rule allows nothing. They say which relay the orchestrator uses; the
+  container doesn't compare a checkout's remote with them.
+
+Nothing else changes. An entry never adds to the repos the org may clone or fetch: its repo has to be registered
+already, and `berth repo rm` of it disables the entry. The relay is whatever program is at that path in the container, so
+where the container user can write there (a tool in its home), it is only as trustworthy as what runs in the container,
+like the rest of Claude's hook. The git guards are untouched, `warn` and `off` behave as
+before, and a folder outside every prefix is quarantined as before. A managed checkout's contents aren't inspected,
+just as a registered folder's aren't: the prefix says which names are the orchestrator's.
+
+[`internal/repopolicy/checkouts_test.go`](https://github.com/ar4mirez/berth/blob/main/internal/repopolicy/checkouts_test.go)
+runs the same `checkouts.txt` through bash, node and Go.
+
 ## Behaviour changes from the three earlier implementations
 
 These are intentional (the earlier versions disagreed with each other):

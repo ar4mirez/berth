@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ar4mirez/berth/internal/contract"
+	"github.com/ar4mirez/berth/internal/repopolicy"
 )
 
 // Socket mounts (#216): a Unix socket on the org's host, given to its container under
@@ -24,7 +25,7 @@ import (
 // at every start.
 
 // MountsRoot is where every socket mount is in the container.
-const MountsRoot = "/run/berth-mounts"
+const MountsRoot = repopolicy.MountsRoot
 
 // MountsFile is an org's list of socket mounts.
 func MountsFile(s System, org string) string { return path.Join(s.OrgsDir(), org, "mounts.json") }

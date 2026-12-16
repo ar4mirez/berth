@@ -129,3 +129,9 @@ acme/app%20x	-	-
 acme/[app]	-	-
 acme/app*	-	-
 acme\app	-	-
+
+# --- a managed checkout's relay is never a repo: ext:: has no canonical form, with or without its spaces
+ext::/usr/local/bin/runner	-	-
+"ext::/usr/local/bin/runner git-relay /run/berth-mounts/runner/app.git %S"	-	-
+ext::sh	github.com	-
+ext://github.com/acme/app	-	-

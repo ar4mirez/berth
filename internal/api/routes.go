@@ -44,6 +44,10 @@ var Routes = []Route{
 	{Method: "GET", Path: "/v1/orgs/{org}/repos", Tool: "repos_list"},
 	{Method: "POST", Path: "/v1/orgs/{org}/repos", Tool: "repo_add"},
 	{Method: "DELETE", Path: "/v1/orgs/{org}/repos/{dir}", Tool: "repo_remove"},
+	// Managed checkouts: an orchestrator's own folders, bound from the host to a registered repo.
+	{Method: "GET", Path: "/v1/orgs/{org}/checkouts", Tool: "checkouts_list"},
+	{Method: "PUT", Path: "/v1/orgs/{org}/checkouts/{prefix}", Tool: "checkout_set"},
+	{Method: "DELETE", Path: "/v1/orgs/{org}/checkouts/{prefix}", Tool: "checkout_remove"},
 	{Method: "GET", Path: "/v1/orgs/{org}/env", Tool: "env_list"},
 	{Method: "GET", Path: "/v1/orgs/{org}/packages", Tool: "packages_list"},
 	// What a running org's container holds: kinds of value and mounts, never a value.

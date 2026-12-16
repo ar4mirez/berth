@@ -1,0 +1,20 @@
+{
+  "schema": "berth.checkouts/v1",
+  "org": "acme",
+  "checkouts": [
+    {
+      "prefix": "runner-1-",
+      "repo": "github.com/acme/app",
+      "relay": "/usr/local/bin/runner",
+      "socket_dir": "/run/berth-mounts/runner",
+      "active": true
+    },
+    {
+      "prefix": "runner-2-",
+      "repo": "github.com/acme/gone",
+      "relay": "/usr/local/bin/runner",
+      "socket_dir": "/run/berth-mounts/runner",
+      "active": false
+    }
+  ]
+}

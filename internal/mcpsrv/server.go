@@ -97,6 +97,7 @@ func New(opts Options) (*mcp.Server, []Spec) {
 	s.secretTools()
 	s.passwordTools()
 	s.mountTools()
+	s.checkoutTools()
 	s.credentialsTools()
 	s.procTools()
 	s.toolPinTools()
@@ -284,7 +285,7 @@ func register[In, Out any](s *server, spec Spec, description string, h func(ctx 
 var noMCP = map[string]bool{}
 
 // destructive are the writing tools that remove something, beyond the ones that restart.
-var destructive = map[string]bool{"repo_remove": true, "firewall_deny": true}
+var destructive = map[string]bool{"repo_remove": true, "checkout_remove": true, "firewall_deny": true}
 
 // allowed is the gate: what the catalog says the operation does, against how the server was started.
 func allowed(name string, op ops.Op, in any, by Caller) error {

@@ -114,6 +114,21 @@ func (c *Client) RepoRemove(ctx context.Context, org string, dir string) (out mc
 	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/repos/"+url.PathEscape(dir), nil, nil, &out)
 }
 
+// CheckoutsList is GET /v1/orgs/{org}/checkouts: An org's managed checkouts: each folder-name prefix under /workspace, the registered repo it is bound to, and its relay.
+func (c *Client) CheckoutsList(ctx context.Context, org string) (out ops.Checkouts, err error) {
+	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/checkouts", nil, nil, &out)
+}
+
+// CheckoutSet is PUT /v1/orgs/{org}/checkouts/{prefix}: Allow an orchestrator's folders in an org's /workspace: those whose names start with prefix are checkouts of one registered repo, which the orchestrator serves through its relay.
+func (c *Client) CheckoutSet(ctx context.Context, org string, prefix string, repo string, relay string, socketDir string) (out ops.CheckoutDoc, err error) {
+	return out, c.do(ctx, "PUT", "/v1/orgs/"+url.PathEscape(org)+"/checkouts/"+url.PathEscape(prefix), nil, map[string]any{"repo": repo, "relay": relay, "socket_dir": socketDir}, &out)
+}
+
+// CheckoutRemove is DELETE /v1/orgs/{org}/checkouts/{prefix}: Remove one of an org's managed checkouts.
+func (c *Client) CheckoutRemove(ctx context.Context, org string, prefix string) (out ops.Checkouts, err error) {
+	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/checkouts/"+url.PathEscape(prefix), nil, nil, &out)
+}
+
 // EnvList is GET /v1/orgs/{org}/env: The names of an org's custom environment variables.
 func (c *Client) EnvList(ctx context.Context, org string) (out ops.Env, err error) {
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/env", nil, nil, &out)

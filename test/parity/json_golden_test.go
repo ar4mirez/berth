@@ -52,6 +52,7 @@ var jsonCases = []jsonCase{
 	{name: "repos-stopped", args: []string{"repo", "ls", "acme"}, files: jsonRepos},
 	{name: "repo-audit", args: []string{"repo", "audit", "acme"}, files: jsonRepos},
 	{name: "repo-policy", args: []string{"repo", "policy", "acme"}, files: twoOrgs},
+	{name: "checkouts", args: []string{"repo", "checkouts", "acme"}, files: checkoutOrg},
 	{name: "firewall", args: []string{"fw", "acme", "show"}, files: twoOrgs, rules: acmeRunning},
 	{name: "firewall-presets", args: []string{"fw", "acme", "presets"}, files: twoOrgs, rules: running("acme",
 		Rule{Bin: "docker", Match: `init-firewall\.sh presets$`, Stdout: "@go         proxy.golang.org sum.golang.org\n@python     pypi.org files.pythonhosted.org\n"})},

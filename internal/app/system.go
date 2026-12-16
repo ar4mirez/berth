@@ -56,6 +56,20 @@ func (a *App) IsFile(p string) bool { return a.isFile(p) }
 // IsDir is `[ -d p ]`.
 func (a *App) IsDir(p string) bool { return a.isDir(p) }
 
+// RealDir is `[ -d p ] && [ ! -L p ]`: the entry itself is a directory, not a link to one.
+func (a *App) RealDir(p string) bool {
+	entries, err := a.Host.FS.ReadDir(path.Dir(p))
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if e.Name() == path.Base(p) {
+			return e.IsDir()
+		}
+	}
+	return false
+}
+
 // Exists is `[ -e p ]`.
 func (a *App) Exists(p string) bool { return a.exists(p) }
 

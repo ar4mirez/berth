@@ -4,6 +4,9 @@
 # It lives on the read-only /config mount, so nothing inside the container can add to it.
 
 REPOS_FILE="${REPOS_FILE:-/config/repos.txt}"
+# Managed checkouts (`berth repo checkouts`), one per line:  <dir prefix> <repo> <relay program> <socket dir>
+# Read-only in the container, like repos.txt. Not taken from the environment.
+CHECKOUTS_FILE=/config/checkouts.txt
 
 # repo_canon <url|owner/repo|upload-pack path> [host] -> host/path, or nothing if it isn't an acceptable repo.
 # The rules are in docs/repo-policy.md, and testdata/canon.tsv pins them for this, repo-guard.js and berth.
@@ -83,3 +86,63 @@ repo_entries() {  # prints "dir canon url branch" for each registered repo
 
 repo_allowed_canon() { [ -n "$1" ] && [ "$1" != - ] && repo_entries | awk '{print $2}' | grep -qxF "$1"; }
 repo_allowed_dir()   { repo_entries | awk '{print $1}' | grep -qxF "$1"; }
+
+# checkout_path <path>: absolute and plain: no . or .., no empty segment, nothing a shell or ext:: splits.
+checkout_path() {
+  local LC_ALL=C re='^(/[A-Za-z0-9._+@-]+)+$'
+  [[ "$1" =~ $re ]] || return 1
+  case "$1/" in */./*|*/../*) return 1 ;; esac
+}
+
+# checkout_entries: "<prefix> <canon> <relay program> <socket dir>" for each line of checkouts.txt
+# that keeps every rule (docs/repo-policy.md#managed-checkouts). Any other line allows nothing.
+checkout_entries() {
+  [ -f "$CHECKOUTS_FILE" ] || return 0
+  local LC_ALL=C line prefix repo prog dir extra c
+  local re_prefix='^[A-Za-z0-9][A-Za-z0-9._-]*-$'
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    IFS=$' \t' read -r prefix repo prog dir extra <<< "$line"
+    case "$prefix" in ""|\#*) continue ;; esac
+    [ -n "$dir" ] && [ -z "$extra" ] || continue
+    [[ "$prefix" =~ $re_prefix ]] || continue
+    checkout_path "$prog" && checkout_path "$dir" || continue
+    case "$prog" in /workspace/*|/tmp/*) continue ;; esac
+    case "$dir" in /run/berth-mounts/*) ;; *) continue ;; esac
+    c=$(repo_canon "$repo")
+    [ -n "$c" ] || continue
+    printf '%s %s %s %s\n' "$prefix" "$c" "$prog" "$dir"
+  done < "$CHECKOUTS_FILE"
+}
+
+# repo_checkout_dir <name>: is /workspace/<name> a managed checkout: its name starts with a registered
+# prefix (and is longer than it), and the repo that prefix is bound to is still in repos.txt.
+repo_checkout_dir() {
+  local LC_ALL=C name="$1" prefix canon rest re='^[A-Za-z0-9._-]+$'
+  [[ "$name" =~ $re ]] || return 1
+  while read -r prefix canon rest; do
+    if [[ "$name" == "$prefix"?* ]] && repo_allowed_canon "$canon"; then return 0; fi
+  done < <(checkout_entries)
+  return 1
+}
+
+# repo_sweep [workspace] [quarantine] [log]: what entrypoint.sh runs every 30 seconds. Whatever is in
+# the workspace and is neither a registered repo nor a managed checkout (a real folder, not a link)
+# is moved to quarantine (REPO_POLICY=enforce), or only logged (warn). .claude (Claude's project
+# settings) is always allowed.
+repo_sweep() {
+  local ws="${1:-/workspace}" q="${2:-/quarantine}" log="${3:-/run/repo-policy.log}" e name
+  for e in "$ws"/* "$ws"/.[!.]* "$ws"/..?*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    name=$(basename "$e")
+    [ "$name" = .claude ] && continue
+    repo_allowed_dir "$name" && continue
+    [ -d "$e" ] && [ ! -L "$e" ] && repo_checkout_dir "$name" && continue
+    if [ "${REPO_POLICY:-enforce}" = enforce ] && [ -d "$q" ]; then
+      mv "$e" "$q/$name.$(date +%Y%m%d-%H%M%S)" \
+        && echo "$(date -Is) quarantined /workspace/$name (not a registered repo)" >> "$log"
+    else
+      echo "$(date -Is) unregistered: /workspace/$name" >> "$log"
+    fi
+  done
+}

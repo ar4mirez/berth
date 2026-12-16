@@ -177,7 +177,12 @@ func TestBerthAPI(t *testing.T) {
 
 	// Every endpoint, through the generated client. A route this table lacks fails the test.
 	calls := map[string]func() (any, error){
-		"mounts_list":      func() (any, error) { return c.MountsList(ctx, "acme") },
+		"mounts_list":    func() (any, error) { return c.MountsList(ctx, "acme") },
+		"checkouts_list": func() (any, error) { return c.CheckoutsList(ctx, "acme") },
+		"checkout_set": func() (any, error) {
+			return c.CheckoutSet(ctx, "acme", "runner-1-", "acme/absent", relayProg, relaySockets)
+		},
+		"checkout_remove":  func() (any, error) { return c.CheckoutRemove(ctx, "acme", "runner-1-") },
 		"org_inspect":      func() (any, error) { return c.OrgInspect(ctx, "acme") },
 		"credentials_show": func() (any, error) { return c.CredentialsShow(ctx, "acme") },
 		"credentials_set":  func() (any, error) { return c.CredentialsSet(ctx, "acme", "stored") },
@@ -277,6 +282,7 @@ func TestBerthAPI(t *testing.T) {
 		"firewall_presets": {`"name":"@python"`}, "firewall_test": {`"allowed":true`}, "repos_list": {`"dir":"app"`},
 		"env_list": {`"schema":"berth.env/v1"`}, "packages_list": {`"schema":"berth.packages/v1"`},
 		"mounts_list":      {`"schema":"berth.mounts/v1"`, `"mounts":[]`},
+		"checkouts_list":   {`"schema":"berth.checkouts/v1"`, `"checkouts":[]`},
 		"org_inspect":      {`"schema":"berth.inspect/v1"`, `"inspected":true`, `"name":"API_KEY"`, `"source":"processes"`, `"kind":"other"`},
 		"mount_set":        {`"schema":"berth.mount/v1"`, `"name":"agent"`, `"target":"/run/berth-mounts/agent/agent.sock"`, `"mode":"rw"`, `"applied":false`},
 		"mount_remove":     {`"schema":"berth.mounts/v1"`, `"mounts":[]`},
@@ -313,9 +319,12 @@ func TestBerthAPI(t *testing.T) {
 	// What these fixtures have nothing for: no such variable, no systemd, no released image. The
 	// command's own refusal is the answer, as a document.
 	refuses := map[string]string{
-		"env_unset":    "NOPE_KEY is not set for acme",
-		"schedule_run": "no systemd schedule to run",
-		"image_pull":   "has no released image",
+		"env_unset": "NOPE_KEY is not set for acme",
+		// No checkout here: TestCheckoutsAPI registers and removes one.
+		"checkout_set":    "isn't a registered repo of acme",
+		"checkout_remove": "has no managed checkouts",
+		"schedule_run":    "no systemd schedule to run",
+		"image_pull":      "has no released image",
 		// No registered host here, and no upgrade to go back from: test/integration has the hosts.
 		"host_add":           "invalid host name",
 		"repo_publish":       "has no commits yet",

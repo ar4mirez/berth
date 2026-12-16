@@ -57,23 +57,8 @@ as_node git config --global --replace-all safe.directory '*'
 
 # --- Workspace sweep: only registered repos may live in /workspace ------------------
 # REPO_POLICY=enforce moves anything else to /quarantine (orgs/<org>/quarantine on the host);
-# warn only logs it; off disables. Hidden .claude (Claude project settings) is always allowed.
+# warn only logs it; off disables. repo_sweep (repo-policy.sh) also leaves managed checkouts.
 . /usr/local/lib/claude-env/repo-policy.sh
-repo_sweep() {
-  local e name
-  for e in /workspace/* /workspace/.[!.]* /workspace/..?*; do
-    [ -e "$e" ] || [ -L "$e" ] || continue
-    name=$(basename "$e")
-    [ "$name" = .claude ] && continue
-    repo_allowed_dir "$name" && continue
-    if [ "${REPO_POLICY:-enforce}" = enforce ] && [ -d /quarantine ]; then
-      mv "$e" "/quarantine/$name.$(date +%Y%m%d-%H%M%S)" \
-        && echo "$(date -Is) quarantined /workspace/$name (not a registered repo)" >> /run/repo-policy.log
-    else
-      echo "$(date -Is) unregistered: /workspace/$name" >> /run/repo-policy.log
-    fi
-  done
-}
 if [ "${REPO_POLICY:-enforce}" != off ]; then
   ( while true; do repo_sweep || true; sleep 30; done ) &
 fi

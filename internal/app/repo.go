@@ -19,7 +19,8 @@ import (
 
 // repoSubs are the subcommands ccenv's cmd_repo accepts (checked before anything else).
 var repoSubs = map[string]bool{"add": true, "new": true, "create": true, "publish": true, "ls": true, "list": true,
-	"rm": true, "remove": true, "adopt": true, "sync": true, "audit": true, "policy": true}
+	"rm": true, "remove": true, "adopt": true, "sync": true, "audit": true, "policy": true,
+	"checkouts": true} // berth-only (checkouts.go)
 
 // repoWrites are the repo subcommands that change the org (policy too, when given a mode).
 var repoWrites = map[string]bool{"add": true, "new": true, "create": true, "publish": true, "rm": true, "remove": true, "adopt": true, "sync": true}
@@ -30,7 +31,7 @@ func (a *App) Repo(ctx context.Context, sub, o string, rest []string) error {
 	if !repoSubs[sub] {
 		return fmt.Errorf("usage: %s repo add|new|publish|ls|rm|adopt|sync|audit|policy <org> ...", Tool) //nolint:staticcheck // ccenv's exact usage text
 	}
-	if repoWrites[sub] || (sub == "policy" && nth(rest, 0) != "") {
+	if repoWrites[sub] || (sub == "policy" && nth(rest, 0) != "") || (sub == "checkouts" && checkoutWrites[nth(rest, 0)]) {
 		if err := a.writable(o, "change "+o+"'s repos"); err != nil {
 			return err
 		}
@@ -59,6 +60,8 @@ func (a *App) Repo(ctx context.Context, sub, o string, rest []string) error {
 		return a.repoPolicy(ctx, o, nth(rest, 0))
 	case "audit":
 		return a.repoAudit(o, nth(rest, 0) == "--quiet")
+	case "checkouts":
+		return a.repoCheckouts(ctx, o, rest)
 	}
 	return a.repoLs(ctx, o)
 }
@@ -535,6 +538,7 @@ func (a *App) repoRm(ctx context.Context, o, f string, args []string) error {
 	}
 	unlock()
 	sayf(a.Stdout, "Unregistered /workspace/%s\n", dir)
+	a.noteUnboundCheckouts(o, entries, a.readEntries(f))
 	if del == "--delete" && a.running(ctx, o) {
 		if err := a.passthrough(ctx, false, "docker", "exec", "-u", "node", "claude-"+o, "rm", "-rf", "/workspace/"+dir); err != nil {
 			return err
@@ -584,7 +588,7 @@ func (a *App) repoAdopt(ctx context.Context, o, f string, args []string) error {
 		names = nil
 		entries := a.readEntries(f)
 		for _, n := range a.workspaceGlob(ws) {
-			if n != ".claude" && !allowedDir(entries, n) {
+			if n != ".claude" && !allowedDir(entries, n) && !a.managedCheckout(o, entries, n) {
 				names = append(names, n)
 			}
 		}
@@ -610,6 +614,10 @@ func (a *App) repoAdopt(ctx context.Context, o, f string, args []string) error {
 				return err
 			}
 			sayf(a.Stdout, "Restored %s from quarantine and registered it (%s)\n", n, url)
+			continue
+		}
+		if a.managedCheckout(o, a.readEntries(f), n) {
+			sayf(a.Stdout, "skip %s: a managed checkout, which its prefix allows (%s repo checkouts %s)\n", n, Tool, o)
 			continue
 		}
 		url, ok := a.adoptURL(ctx, src)
