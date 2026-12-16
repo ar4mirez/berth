@@ -482,7 +482,7 @@ func localOnly(name string, pick func([]string) int, run func(*cobra.Command, []
 }
 
 // fwVerbs are fw's subcommands, which can't be taken for an org.
-var fwVerbs = []string{"show", "allow", "add", "deny", "remove", "rm", "on", "off", "edit", "reload", "presets", "test"}
+var fwVerbs = []string{"show", "allow", "add", "deny", "remove", "rm", "on", "off", "edit", "reload", "presets", "test", "mirror"}
 
 // pkgVerbs are pkg's subcommands, which can't be taken for an org.
 var pkgVerbs = []string{"ls", "list", "add", "rm", "remove", "presets", "build"}
@@ -813,7 +813,7 @@ func addCommands(root *cobra.Command) {
 			RunE:              onOrg(nthArg(0), func(a *app.App, cmd *cobra.Command, args []string) error { return a.Logs(cmd.Context(), arg(args, 0)) }),
 		}),
 		reads(&cobra.Command{
-			Use: "fw <org> [show|allow|deny|on|off|edit|reload|presets|test] [entries...]", Short: "the egress allowlist (changes apply live)",
+			Use: "fw <org> [show|allow|deny|on|off|edit|reload|presets|test|mirror] [entries...]", Short: "the egress allowlist (changes apply live)",
 			DisableFlagParsing: true, // entries are positional, as in ccenv
 			ValidArgsFunction:  completeFw,
 			RunE: onOrgV(nthArg(0), fwVerbs, func(a *app.App, cmd *cobra.Command, args []string) error {

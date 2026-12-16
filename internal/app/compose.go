@@ -135,12 +135,19 @@ func (a *App) compose(ctx context.Context, o string, args ...string) error {
 		env = append(env, menv...)
 	}
 	argv := append(append([]string{"docker", "compose"}, files...), append([]string{"--env-file", a.Orgs.EnvPath(o)}, args...)...)
-	return a.Host.Exec.Run(ctx, host.Cmd{
-		Args:   argv,
-		Env:    env,
-		Stdin:  a.Stdin,
-		Stdout: a.Stdout,
-		Stderr: a.Stderr,
+	verb := ""
+	if len(args) > 0 {
+		verb = args[0]
+	}
+	// An org in mirror mode has the package mirror attached to its network (mirror.go).
+	return a.withMirror(ctx, o, verb, func() error {
+		return a.Host.Exec.Run(ctx, host.Cmd{
+			Args:   argv,
+			Env:    env,
+			Stdin:  a.Stdin,
+			Stdout: a.Stdout,
+			Stderr: a.Stderr,
+		})
 	})
 }
 

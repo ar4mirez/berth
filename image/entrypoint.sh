@@ -25,6 +25,16 @@ fi
 # --- Secrets kept as files (#37): exported here, so every session below inherits them ---
 . /usr/local/lib/claude-env/secrets-env.sh
 
+# --- The package mirror (berth fw <org> mirror on): its address is the host's, in /config/mirror ----
+# Copied where node can read it; mirror-env.sh points the package clients at it, for what starts
+# below, and every shell and `docker exec` of berth's sources it too.
+if [ -f /config/mirror ]; then
+  install -m 644 /config/mirror /etc/claude-env/mirror
+else
+  rm -f /etc/claude-env/mirror
+fi
+. /usr/local/lib/claude-env/mirror-env.sh
+
 # --- Firewall (re-applied every 5 min so CDN IP changes and edits are picked up) ---
 # 3 is "applied, but it had to skip something" (#104): the org still starts, and says so in its logs.
 /usr/local/bin/init-firewall.sh apply || [ $? -eq 3 ]
@@ -77,6 +87,18 @@ jq '.hasCompletedOnboarding = true
 # Its files are the host user's whoever writes them, so node can use them anyway.
 if ! chown -R node:node "$CFG" 2>/dev/null; then
   [ "$(awk -v m="$CFG" '$2 == m { print $3 }' /proc/mounts)" = virtiofs ] || { echo "entrypoint: can't make $CFG node's" >&2; exit 1; }
+fi
+
+# berth attaches the mirror to this network right after the container starts: what installs at a
+# start (the setup script, the pinned tools) waits for it, a while.
+if [ -s /etc/claude-env/mirror ]; then
+  mirror=$(head -n 1 /etc/claude-env/mirror)
+  for _ in $(seq 1 30); do
+    ! curl -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 || break
+    sleep 1
+  done
+  curl -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 \
+    || echo "mirror: WARNING $mirror doesn't answer: package installs fail until it does" >&2
 fi
 
 # --- Profile setup (berth org create --profile): as node, at every start, before any session opens ---

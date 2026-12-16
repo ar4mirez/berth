@@ -331,6 +331,9 @@ func layout(root *cobra.Command) {
 	fv("unnarrow", "<org>", "clear the narrow list: the allowlist applies again", 0, org1, "berth fw unnarrow acme")
 	fv("presets", "<org>", "the presets allow takes (@python, @node, …)", 0, org1, "berth fw presets acme")
 	fv("test", "<org> [host...]", "check from inside the org which hosts it can reach", -1, org1, "berth fw test acme", "berth fw test acme pypi.org")
+	mirror := t.verb(fw, "fw", "mirror", "mirror <org> [on|off]", "take Go modules, npm and PyPI from berth's package mirror (applies at the next restart)",
+		orgVerb("mirror", -1), completeVerb([]string{"on", "off"}), "berth fw mirror acme", "berth fw mirror acme on")
+	delete(mirror.Annotations, subKey) // its access depends on the mode: subOf works it out
 
 	// env
 	env := t.group(root, "env", "custom variables (API keys) for an org's sessions", "berth env ls acme", "berth env set acme OPENROUTER_API_KEY")

@@ -2,6 +2,8 @@
 if [ -r /etc/claude-env/env ]; then
   set -a; . /etc/claude-env/env; set +a
 fi
+# The package mirror (berth fw <org> mirror on).
+if [ -r /usr/local/lib/claude-env/mirror-env.sh ]; then . /usr/local/lib/claude-env/mirror-env.sh; fi
 if [ -r /etc/claude-env/org ]; then
   PS1="\[\e[35m\]($(cat /etc/claude-env/org))\[\e[0m\] \w \$ "
 fi

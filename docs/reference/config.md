@@ -46,6 +46,7 @@ It's resolved from `--home`, then `$BERTH_HOME`, then `home:` in `config.yaml`, 
 | `BERTH_BACKUP_RECIPIENTS` | public keys backups encrypt to (`age1…` or `ssh-…`, separated by spaces or commas) |
 | `BERTH_BACKUP_PASSPHRASE` | a passphrase for passphrase-encrypted backups (no prompt) |
 | `BERTH_PUBLISHED_IMAGE` | the image a release pulls instead of building; `none` always builds |
+| `BERTH_PUBLISHED_EGRESS_IMAGE` | the same, for the package mirror's image |
 | `BERTH_IMAGE_DIR` | build the image from this directory instead of berth's own copy |
 | `CLAUDE_CODE_VERSION` | the Claude Code version `berth build` installs (default: the image's pin) |
 | `CCENV_*` | ccenv's names for the backup variables above, still accepted |
@@ -66,6 +67,7 @@ Each org's settings, in `orgs/<org>/org.env` (0600). `berth init` writes it with
 | `ANTHROPIC_API_KEY` | instead of the token: API (Console) billing |
 | `GIT_USER_NAME`, `GIT_USER_EMAIL` | the org's git identity |
 | `GH_TOKEN` | optional: `gh` and HTTPS git for this org |
+| `BERTH_MIRROR` | `on`: take packages from berth's [package mirror](../guides/mirror.md) (`berth fw <org> mirror`); `off` (no line) is the default |
 | `BIND_ADDR` | where SSH and the browser terminal listen: `tailscale`, `iface:<name>`, `ip:<addr>` or an address, `localhost` (with `berth connect`), `127.0.0.1`, or `0.0.0.0` (berth warns) ([Networking](../networking.md)) |
 | `SSH_PORT`, `TTYD_PORT` | this org's SSH and browser-terminal ports on the host |
 | `REMOTE_CONTROL` | `1` runs the Remote Control service; `0` turns it off |

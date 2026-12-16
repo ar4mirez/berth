@@ -8,6 +8,7 @@ import "embed"
 // this checkout.
 //
 //go:embed compose.yml compose.mediated.yml all:image
+//go:embed egress/Dockerfile go.mod go.sum cmd/berth-egress/*.go internal/mirror/*.go
 var Assets embed.FS
 
 // Docs is berth's documentation and PARITY.md, as in this checkout: `berth mcp` serves them to

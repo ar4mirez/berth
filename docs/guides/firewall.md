@@ -15,6 +15,7 @@ berth fw edit acme                          # edit firewall.txt in $EDITOR, then
 berth fw reload acme                        # re-apply (a host's addresses changed)
 berth fw narrow acme @provider pypi.org     # for a while, only the model provider and this
 berth fw unnarrow acme                      # back to the allowlist
+berth fw mirror acme on                     # packages from berth's mirror, from the next restart
 ```
 
 ## Presets
@@ -22,6 +23,8 @@ berth fw unnarrow acme                      # back to the allowlist
 `@mise @python @node @go @rust @ruby @docker @gitlab @bitbucket @aws @gcp @azure @debian`
 
 New orgs start with `@mise @python @go @rust @ruby`, which cover toolchain downloads and the usual package registries.
+
+In [mirror mode](mirror.md) an org takes Go modules, npm and PyPI packages from berth's package mirror: npm's registry is no longer always allowed, and `@node`, `@python` and `@go` allow the mirror in place of those registries.
 
 ## When something is blocked
 

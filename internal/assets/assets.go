@@ -25,8 +25,18 @@ const Dir = "berth"
 // (#41). The release workflow sets it with -ldflags; it's empty in development builds.
 var PublishedImage = ""
 
+// PublishedEgressImage is the released berth-egress image (the package mirror), as PublishedImage.
+var PublishedEgressImage = ""
+
 // ImageRepo is the repository berth tags its images in.
 const ImageRepo = "berth/claude-env"
+
+// EgressRepo is the repository berth tags berth-egress in, and egressDir its build context under
+// Dir: the files the image is built from, as they lie in the repo.
+const (
+	EgressRepo = "berth/egress"
+	egressDir  = "egress/"
+)
 
 const stampFile = ".berth-assets"
 
@@ -42,6 +52,9 @@ type Set struct {
 	Mediated string // compose.mediated.yml path: compose.yml for an org with mediated credentials
 	ImageDir string // the image build context
 	Tag      string // berth/claude-env:<12 hex>
+	// EgressDir is berth-egress's build context, EgressTag its image (berth/egress:<12 hex>).
+	EgressDir string
+	EgressTag string
 }
 
 type file struct {
@@ -56,6 +69,9 @@ func files() ([]file, error) {
 		if err != nil || d.IsDir() {
 			return err
 		}
+		if strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
 		b, err := berth.Assets.ReadFile(p)
 		if err != nil {
 			return err
@@ -63,6 +79,10 @@ func files() ([]file, error) {
 		mode := fs.FileMode(0o644)
 		if executable[p] {
 			mode = 0o755
+		}
+		switch {
+		case strings.HasPrefix(p, "cmd/"), strings.HasPrefix(p, "internal/"), p == "go.mod", p == "go.sum":
+			p = egressDir + p // berth-egress's build context
 		}
 		out = append(out, file{p, mode, b})
 		return nil
@@ -98,7 +118,8 @@ func Embedded(stateRoot string) (Set, error) {
 		return Set{}, err
 	}
 	dir := path.Join(stateRoot, Dir)
-	return Set{Compose: path.Join(dir, "compose.yml"), Mediated: path.Join(dir, "compose.mediated.yml"), ImageDir: path.Join(dir, "image"), Tag: ImageRepo + ":" + hashOf(all, "image/")[:12]}, nil
+	return Set{Compose: path.Join(dir, "compose.yml"), Mediated: path.Join(dir, "compose.mediated.yml"), ImageDir: path.Join(dir, "image"), Tag: ImageRepo + ":" + hashOf(all, "image/")[:12],
+		EgressDir: path.Join(dir, "egress"), EgressTag: EgressRepo + ":" + hashOf(all, egressDir)[:12]}, nil
 }
 
 // LockFile is the state root's lock, in berth's own directory (git-ignored with the rest of it).
@@ -160,9 +181,17 @@ func Materialize(fsys host.FS, stateRoot string) (Set, error) {
 		return Set{}, err
 	}
 	want := map[string]bool{}
+	// A Go file left from another build would be compiled with this one's.
+	if err := removeTree(fsys, path.Join(dir, "egress")); err != nil {
+		return Set{}, err
+	}
 	for _, f := range all {
 		want[f.path] = true
-		if err := fsys.WriteFileAtomic(path.Join(dir, f.path), f.data, f.mode); err != nil {
+		p := path.Join(dir, f.path)
+		if err := fsys.MkdirAll(path.Dir(p), 0o755); err != nil {
+			return Set{}, err
+		}
+		if err := fsys.WriteFileAtomic(p, f.data, f.mode); err != nil {
 			return Set{}, err
 		}
 	}
@@ -179,6 +208,28 @@ func Materialize(fsys host.FS, stateRoot string) (Set, error) {
 		return Set{}, err
 	}
 	return set, nil
+}
+
+// removeTree removes dir and what is under it, if it is there.
+func removeTree(fsys host.FS, dir string) error {
+	entries, err := fsys.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		p := path.Join(dir, e.Name())
+		if e.IsDir() {
+			if err := removeTree(fsys, p); err != nil {
+				return err
+			}
+		} else if err := fsys.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return fsys.Remove(dir)
 }
 
 // Override is BERTH_IMAGE_DIR: build from dir (a flat image/ directory) instead of the embedded

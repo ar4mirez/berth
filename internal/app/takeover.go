@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 
+	"github.com/ar4mirez/berth/internal/contract"
 	"github.com/ar4mirez/berth/internal/org"
 )
 
@@ -72,6 +73,10 @@ func (a *App) Handback(ctx context.Context, o string) error {
 	}
 	sayf(a.Stdout, "%s is ccenv's again (MANAGER=ccenv). Nothing was restarted.\n", o)
 	sayf(a.Stdout, "If berth had restarted it on berth's image, its next `ccenv restart %s` moves it back to claude-env.\n", o)
+	// ccenv knows nothing of the package mirror, which would hold the org's network at its `down`.
+	if a.mirrorApplied(o) {
+		sayf(a.Stdout, "Its container is on berth's package mirror, which ccenv has no part in: before `ccenv down %s`, run\n  docker network disconnect %s %s\n", o, orgNetwork(o), contract.MirrorContainer)
+	}
 	return nil
 }
 

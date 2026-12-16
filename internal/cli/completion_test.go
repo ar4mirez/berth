@@ -26,7 +26,7 @@ func TestCompletionFromStateRoot(t *testing.T) {
 		{[]string{"info", ""}, "acme globex"},
 		{[]string{"logs", ""}, "acme globex"},
 		{[]string{"account", "whoami", "acme", ""}, "globex"},
-		{[]string{"fw", ""}, "show allow deny on off edit reload narrow unnarrow presets test"},
+		{[]string{"fw", ""}, "show allow deny on off edit reload narrow unnarrow presets test mirror"},
 		{[]string{"fw", "show", ""}, "acme globex"},
 		{[]string{"fw", "allow", ""}, "acme globex @mise @python @node @go @rust @ruby @docker @gitlab @bitbucket @aws @gcp @azure @debian"},
 		{[]string{"fw", "allow", "acme", "@go", ""}, "@mise @python @node @go @rust @ruby @docker @gitlab @bitbucket @aws @gcp @azure @debian"},

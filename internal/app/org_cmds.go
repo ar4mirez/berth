@@ -100,7 +100,7 @@ var envReserved = strings.Fields(`ORG ORG_DIR HOST_UID HOST_GID MANAGER CCENV_EN
   SHARED_ACCOUNT IMAGE_TAG CLAUDE_CODE_VERSION CLAUDE_CONFIG_DIR DISABLE_AUTOUPDATER LANG PATH HOME USER SHELL`)
 
 // berth sets these for compose too, so they are reserved as well (PARITY.md).
-var berthReserved = []string{"CLAUDE_ENV_IMAGE", "CLAUDE_ENV_IMAGE_DIR", contract.CredentialsVar, "BERTH_ENV_FILE"}
+var berthReserved = []string{"CLAUDE_ENV_IMAGE", "CLAUDE_ENV_IMAGE_DIR", contract.CredentialsVar, "BERTH_ENV_FILE", contract.MirrorVar}
 
 // Env is `ccenv env <org> [ls | set KEY | unset KEY] [--no-restart]`: custom env vars for the
 // container, listed in CCENV_ENV_KEYS (the entrypoint snapshots them for SSH sessions).

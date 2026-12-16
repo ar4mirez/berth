@@ -84,7 +84,15 @@ func subOf(cmd string, args []string) string {
 		return ""
 	}
 	switch cmd {
-	case "fw", "env", "password", "remote", "pkg", "mount", "proc", "tool": // <cmd> <org> <sub>
+	case "fw": // fw <org> <sub>; mirror takes a mode
+		if at(1) != "mirror" {
+			return at(1)
+		}
+		if at(2) != "" {
+			return "mirror/<mode>"
+		}
+		return "mirror/"
+	case "env", "password", "remote", "pkg", "mount", "proc", "tool": // <cmd> <org> <sub>
 		return at(1)
 	case "repo": // repo <sub> <org> [mode]
 		if at(0) == "checkouts" { // repo checkouts <org> [ls|add|rm]

@@ -11,6 +11,7 @@ on:
     paths:
       - .goreleaser.yaml
       - .github/workflows/release.yml
+      - egress/**
       - install.sh
   workflow_dispatch:
 
@@ -25,8 +26,8 @@ env:
   OIDC_ISSUER: https://token.actions.githubusercontent.com
 
 jobs:
-  # The container image (#41), built natively per architecture. On a tag each is pushed to GHCR by
-  # digest; otherwise (the dry run) it's only built.
+  # The container image (#41) and berth-egress, the package mirror's, built natively per
+  # architecture. On a tag each is pushed to GHCR by digest; otherwise (the dry run) it's only built.
   image:
     strategy:
       matrix:
@@ -39,6 +40,7 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
       - uses: docker/setup-buildx-action@v4
       - name: log in to GHCR (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -50,25 +52,30 @@ jobs:
       - name: build (and on a tag, push by digest)
         run: |
           set -euo pipefail
-          ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/berth-image
-          out="type=cacheonly"
-          case "$GITHUB_REF" in refs/tags/v*) out="type=image,name=$ref,push-by-digest=true,name-canonical=true,push=true" ;; esac
-          docker buildx build --platform "linux/${{ matrix.arch }}" \
-            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --metadata-file /tmp/meta.json --output "$out" image/
           mkdir -p /tmp/digests
-          jq -r '."containerimage.digest" // empty' /tmp/meta.json > "/tmp/digests/${{ matrix.arch }}"
-          echo "linux/${{ matrix.arch }}: $(cat "/tmp/digests/${{ matrix.arch }}")"
+          build() {  # build <image name> <context> <digest file>
+            local ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$1 out="type=cacheonly"
+            case "$GITHUB_REF" in refs/tags/v*) out="type=image,name=$ref,push-by-digest=true,name-canonical=true,push=true" ;; esac
+            docker buildx build --platform "linux/${{ matrix.arch }}" \
+              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+              --metadata-file /tmp/meta.json --output "$out" "$2"
+            jq -r '."containerimage.digest" // empty' /tmp/meta.json > "/tmp/digests/$3"
+            echo "$1 linux/${{ matrix.arch }}: $(cat "/tmp/digests/$3")"
+          }
+          build berth-image image/ "${{ matrix.arch }}"
+          # The same folder a host builds from when it can't pull (internal/assets).
+          egress=$(go run ./tools/imagetag egress-context "$(mktemp -d)")
+          build berth-egress "$egress" "egress-${{ matrix.arch }}"
       - uses: actions/upload-artifact@v7
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: image-digest-${{ matrix.arch }}
-          path: /tmp/digests/${{ matrix.arch }}
+          path: /tmp/digests/
           if-no-files-found: error
 
-  # One multi-arch manifest, tagged with berth's content hash and the version, signed with cosign
-  # (keyless) and attested; its digest goes into the release binary.
+  # One multi-arch manifest per image, tagged with berth's content hash and the version, signed with
+  # cosign (keyless) and attested; its digest goes into the release binary.
   image-manifest:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: image
@@ -80,6 +87,7 @@ jobs:
       attestations: write
     outputs:
       image: ${{ steps.manifest.outputs.image }}
+      egress: ${{ steps.manifest.outputs.egress }}
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -95,27 +103,36 @@ jobs:
           pattern: image-digest-*
           path: /tmp/digests
           merge-multiple: true
-      - name: manifest, signature
+      - name: manifests, signatures
         id: manifest
         run: |
           set -euo pipefail
-          ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/berth-image
-          hash=$(go run ./tools/imagetag)
-          docker buildx imagetools create -t "$ref:$hash" -t "$ref:${GITHUB_REF_NAME}" \
-            "$ref@$(cat /tmp/digests/amd64)" "$ref@$(cat /tmp/digests/arm64)"
-          digest=$(docker buildx imagetools inspect "$ref:${GITHUB_REF_NAME}" --format '{{json .Manifest}}' | jq -r .digest)
-          cosign sign --yes "$ref@$digest"
-          cosign verify "$ref@$digest" \
-            --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
-            --certificate-oidc-issuer "$OIDC_ISSUER" >/dev/null
-          echo "image=$ref@$digest" >> "$GITHUB_OUTPUT"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "published $ref@$digest ($hash, ${GITHUB_REF_NAME})"
+          publish() {  # publish <output name> <image name> <content hash> <digest file prefix>
+            local ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$2 digest
+            docker buildx imagetools create -t "$ref:$3" -t "$ref:${GITHUB_REF_NAME}" \
+              "$ref@$(cat "/tmp/digests/$4amd64")" "$ref@$(cat "/tmp/digests/$4arm64")"
+            digest=$(docker buildx imagetools inspect "$ref:${GITHUB_REF_NAME}" --format '{{json .Manifest}}' | jq -r .digest)
+            cosign sign --yes "$ref@$digest"
+            cosign verify "$ref@$digest" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+              --certificate-oidc-issuer "$OIDC_ISSUER" >/dev/null
+            echo "$1=$ref@$digest" >> "$GITHUB_OUTPUT"
+            echo "$1_digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "published $ref@$digest ($3, ${GITHUB_REF_NAME})"
+          }
+          publish image berth-image "$(go run ./tools/imagetag)" ""
+          publish egress berth-egress "$(go run ./tools/imagetag egress)" egress-
       - name: image provenance (SLSA)
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/berth-image
-          subject-digest: ${{ steps.manifest.outputs.digest }}
+          subject-digest: ${{ steps.manifest.outputs.image_digest }}
+          push-to-registry: true
+      - name: package mirror image provenance (SLSA)
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/berth-egress
+          subject-digest: ${{ steps.manifest.outputs.egress_digest }}
           push-to-registry: true
 
   release:
@@ -125,6 +142,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       BERTH_IMAGE: ${{ needs.image-manifest.outputs.image }}
+      BERTH_EGRESS_IMAGE: ${{ needs.image-manifest.outputs.egress }}
     permissions:
       contents: write      # create the release (tags only)
       actions: write       # run the docs workflow, which publishes the apt and yum repositories
@@ -162,10 +180,12 @@ jobs:
           # berth's own verifier, as berth upgrade runs it (#42), must accept it too.
           (cd .. && go run ./tools/verifyrelease dist/checksums.txt dist/checksums.txt.sigstore.json "$identity")
           sha256sum -c --ignore-missing checksums.txt
-          # A release binary pulls the image just published (#41).
+          # A release binary pulls the images just published (#41).
           if [ -n "${BERTH_IMAGE:-}" ]; then
             ./berth_linux_amd64_v1/berth --version | grep -F "image $BERTH_IMAGE" \
               || { echo "the binary doesn't carry the published image" >&2; exit 1; }
+            grep -qaF "$BERTH_EGRESS_IMAGE" ./berth_linux_amd64_v1/berth \
+              || { echo "the binary doesn't carry the published package mirror image" >&2; exit 1; }
           fi
 
           # Tampering must fail both checks.

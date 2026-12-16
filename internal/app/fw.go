@@ -26,11 +26,23 @@ var FwPresets = []string{"@mise", "@python", "@node", "@go", "@rust", "@ruby", "
 
 // Fw is `ccenv fw <org> [sub] [entries...]`. The writing subcommands need MANAGER=berth and are
 // refused under --read-only; show, presets and test read. narrow and unnarrow are berth's own: they
-// set and clear a temporary list in the running container, and leave firewall.txt alone.
+// set and clear a temporary list in the running container, and leave firewall.txt alone. mirror, also
+// berth's own, is the org's mirror mode (mirror.go).
 func (a *App) Fw(ctx context.Context, o string, args []string) error {
 	sub := "show"
 	if len(args) > 0 {
 		sub, args = args[0], args[1:]
+	}
+	// mirror saves a setting for the next start; it doesn't touch firewall.txt, which it only reads.
+	if sub == "mirror" {
+		if err := a.needOrg(o); err != nil {
+			return err
+		}
+		content, err := a.Host.FS.ReadFile(path.Join(a.Orgs.Dir, o, "config", "firewall.txt"))
+		if err != nil {
+			content = []byte(firewallTemplate(o))
+		}
+		return a.fwMirror(ctx, o, content, args)
 	}
 	if fwWrites[sub] {
 		if err := a.writable(o, "change "+o+"'s firewall"); err != nil {
