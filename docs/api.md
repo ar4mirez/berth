@@ -307,9 +307,9 @@ It is kept as `BERTH_CREDENTIALS` in `org.env`.
   [files](secrets.md) without: `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN` and the
   GitHub Enterprise ones; any name with `API_KEY`, `APIKEY`, `SECRET`, `PASSWORD` or `PASSWD` as a word in it; and any
   value [`inspect`](#what-a-container-holds) would give a kind other than `none`. A `*_TOKEN` variable holding none of
-  those, such as a placeholder a gateway expects, is given. A name written with `#` (`socket-path-221-r2#1`) and a path
-  under a variable (`$XDG_RUNTIME_DIR/lucy/lucy.sock`) aren't random-looking words, so they are given too. A line with no `=`, and a value that refers to another
-  variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
+  those, such as a placeholder a gateway expects, is given, and so is a name written with `#` (`socket-path-221-r2#1`):
+  it isn't a random-looking word, any more than a path under a variable (`$XDG_RUNTIME_DIR/acme/acme.sock`) is. A line
+  with no `=`, and a value that refers to another variable (a `$` outside single quotes), are left out too, and a quoted value that runs over several lines stops the
   start. `up`, `restart` and `org credentials` name what was left out. Nothing is changed on the host.
 - **Going back to `stored`** (`{"mode":"stored"}`, or `berth org credentials acme stored`) gives the container its
   credential-store mounts and credential variables again at its next up or restart.

@@ -59,7 +59,7 @@ var (
 	hexValue   = regexp.MustCompile(`^[0-9a-fA-F]{32,}$`)
 	// address is an email address or a host name: long and mixed, and not a secret.
 	address = regexp.MustCompile(`^([A-Za-z0-9._%+-]+@)?([a-z0-9-]+\.)+[a-z]{2,}$`)
-	// variableDir is a path's first segment that names a variable, as in $XDG_RUNTIME_DIR/lucy.
+	// variableDir is a path's first segment that names a variable, as in $XDG_RUNTIME_DIR/acme.
 	// Capitals only, as the shell's variables are written: random text seldom starts that way.
 	variableDir = regexp.MustCompile(`^\$[A-Z_][A-Z0-9_]*/`)
 	// word is one piece of a name written with -, _, ., / or #, as in claude-opus-4-20250514.
