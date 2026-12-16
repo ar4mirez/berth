@@ -92,7 +92,8 @@ RUN chmod +x /usr/local/bin/*.sh \
 # Repo allowlist. The org's git key is mounted under a root-only dir; `node` reaches GitHub only through
 # git-ssh-guard (via a single sudo rule), which checks every fetch/push against /config/repos.txt.
 # repo-guard.js is the Claude-side PreToolUse hook (wired in managed-settings.json).
-COPY repo-policy.sh repo-guard.js secrets-env.sh uid-remap.sh /usr/local/lib/claude-env/
+# mirror-env.sh points the package clients at berth's mirror, for an org in mirror mode.
+COPY repo-policy.sh repo-guard.js mirror-env.sh secrets-env.sh uid-remap.sh /usr/local/lib/claude-env/
 # github.com has a second transport (#103): when the org's gh CLI is signed in, git-transport points
 # git at git-remote-berth, which uses gh's token over HTTPS for the same registered repos. Its rules
 # are in a file git's system config includes; the image ships the SSH ones.

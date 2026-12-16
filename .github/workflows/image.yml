@@ -1,13 +1,14 @@
 name: image
 
 # Builds the container image from image/ on a real daemon (#39): the installed versions must be the
-# pinned ones, and a download that doesn't match its pinned sha256 must fail the build.
+# pinned ones, and a download that doesn't match its pinned sha256 must fail the build. It also
+# builds berth-egress, the package mirror, and installs through it from an org.
 on:
   pull_request:
-    paths: ["image/**", "compose.yml", ".github/workflows/image.yml"]
+    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", ".github/workflows/image.yml"]
   push:
     branches: [main]
-    paths: ["image/**", "compose.yml", ".github/workflows/image.yml"]
+    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", ".github/workflows/image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -405,3 +406,47 @@ jobs:
             echo "the build passed with a wrong ttyd checksum" >&2; exit 1
           fi
           grep -q 'FAILED' /tmp/tamper.log && echo "ok: a wrong checksum fails the build"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: package mirror - an org installs with no registry allowed, and its lockfiles don't change
+        env:
+          GOPROXY: https://proxy.golang.org
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          # The context a host builds from when there is no released image.
+          docker build -t berth-egress-ci "$(go run ./tools/imagetag egress-context "$(mktemp -d)")"
+          work=$(mktemp -d); cfg=$(mktemp -d); tools=$(mktemp -d); chmod 777 "$work"; chmod 755 "$cfg" "$tools"
+          python3 -m pip install -q --target "$tools/pkg" uv==0.13.15
+          printf 'mode on\n' > "$cfg/firewall.txt"   # no preset, no registry host
+          printf 'http://mirror.berth.internal:8080\n' > "$cfg/mirror"
+          chmod 644 "$cfg"/*
+          mounts=(-v "$(go env GOROOT):/opt/go:ro" -v "$tools/pkg/bin:/opt/uv:ro" -v "$work:/work" -v "$PWD/test/image/mirror_client.sh:/mirror_client.sh:ro")
+          docker run --rm -u node "${mounts[@]}" --entrypoint bash berth-image-ci /mirror_client.sh baseline
+
+          docker network create berth-mirror-ci >/dev/null
+          # The mirror as berth makes it (internal/app/mirror.go), on the default network.
+          docker run -d --name berth-mirror --network bridge --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --sysctl net.ipv4.ip_forward=0 -v berth-mirror-cache-ci:/cache berth-egress-ci mirror >/dev/null
+          fail() { echo "BAD: $1" >&2; docker logs berth-mirror-org >&2 || true; docker logs berth-mirror >&2 || true; exit 1; }
+          docker run -d --name berth-mirror-org --network berth-mirror-ci --cap-add NET_ADMIN --cap-add NET_RAW \
+            -e ORG=t-ci -v "$cfg:/config:ro" "${mounts[@]}" berth-image-ci >/dev/null
+          # Attached after the org's container starts, under its name, as berth does it.
+          docker network connect --alias mirror.berth.internal berth-mirror-ci berth-mirror
+          for _ in $(seq 90); do
+            logs=$(docker logs berth-mirror-org 2>&1 || true)
+            grep -q 'claude-env\[t-ci\]: ready' <<<"$logs" && break
+            sleep 2
+          done
+          grep -q 'claude-env\[t-ci\]: ready' <<<"$logs" || fail "the container never got ready"
+          if grep -q 'mirror: WARNING' <<<"$logs"; then fail "the entrypoint didn't reach the mirror"; fi
+          docker exec berth-mirror /berth-egress healthcheck || fail "healthcheck"
+          docker exec -u node berth-mirror-org bash -lc 'bash /mirror_client.sh mirror' || fail "installs through the mirror"
+          # Mirror down: installs fail, and nothing else is tried.
+          docker stop berth-mirror >/dev/null
+          if docker exec -u node berth-mirror-org bash -lc 'cd /tmp && GOMODCACHE=/tmp/gomod3 /opt/go/bin/go mod download github.com/google/uuid@v1.6.0'; then
+            fail "a module came with the mirror stopped"
+          fi
+          docker rm -f berth-mirror-org berth-mirror >/dev/null; docker network rm berth-mirror-ci >/dev/null
+          docker volume rm berth-mirror-cache-ci >/dev/null

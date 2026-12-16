@@ -53,6 +53,10 @@ linters:
       # never org state.
       - path: ^tools/
         linters: [forbidigo]
+      # The package mirror is its own program in its own container (docs/guides/mirror.md): the files
+      # it reads and writes are its cache, never org state.
+      - path: ^(internal/mirror|cmd/berth-egress)/
+        linters: [forbidigo]
       # A pinned fingerprint replaces chain verification: VerifyConnection checks the certificate itself.
       - path: ^internal/apiclient/client\.go$
         text: G402

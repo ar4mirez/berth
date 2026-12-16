@@ -145,6 +145,12 @@ var Catalog = map[string]Op{
 		// container. Its entries are the caller's to choose, so it can also add a host.
 		"narrow":   {Access: Write, Admin: true, AdminWhy: "replaces the org's allowlist, with whatever hosts it is given, and cuts its open connections"},
 		"unnarrow": {Access: Write, Admin: true, AdminWhy: "widens what a narrowed org can reach"},
+		// Mirror mode: showing reads; setting it is saved for the org's next up or restart.
+		"mirror": {Access: BySub, Subs: map[string]Op{
+			"": readText("a report for a person"),
+			"<mode>": {Access: Write, Admin: true, AdminWhy: "changes which registries the org can reach",
+				Note: "applies at the org's next up or restart, which it doesn't do"},
+		}},
 	}},
 	"repo": {Access: BySub, Subs: map[string]Op{
 		"ls": readJSON, "list": readJSON, "audit": readJSON,

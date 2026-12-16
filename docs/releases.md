@@ -123,6 +123,12 @@ cosign verify ghcr.io/ar4mirez/berth-image@<digest> \
 gh attestation verify oci://ghcr.io/ar4mirez/berth-image@<digest> -R ar4mirez/berth
 ```
 
+### The package mirror's image
+
+The release workflow publishes `ghcr.io/ar4mirez/berth-egress`, the [package mirror](guides/mirror.md), the same way: built from `egress/Dockerfile`, tagged with its content hash and the version, signed with cosign and attested, its digest embedded in the release binary. berth pulls it when an org in mirror mode starts, and builds it on the host if it can't. The commands above check it too, with `berth-egress` in place of `berth-image`.
+
+A new GHCR package starts private. After the first release that has it, make `berth-egress` public in the package's settings, or every host builds it itself.
+
 ## Keeping the image's tools current
 
 The image pins every tool it downloads, by version and checksum: the base image by digest, gh, ttyd and mise by

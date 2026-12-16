@@ -30,8 +30,23 @@ const (
 	// SecretsEnv holds one file per secret or custom variable (#37): secrets-env.sh exports them at
 	// start, and berth's exec loader for `claude`/`run` reads them.
 	SecretsEnv = Config + "/secrets/env"
+	// MirrorFile is there for an org in mirror mode, and holds the mirror's address (MirrorURL):
+	// init-firewall.sh takes the registries the mirror serves off the allowlist, and entrypoint.sh
+	// points the package clients at it.
+	MirrorFile = Config + "/mirror"
 	// SetupScript is a profile's setup (berth init --profile): entrypoint.sh runs it as node at start.
 	SetupScript = Config + "/setup.sh"
+)
+
+// The package mirror (docs/guides/mirror.md): one container per engine host, attached to the
+// network of each org in mirror mode.
+const (
+	MirrorContainer = "berth-mirror"
+	MirrorVolume    = "berth-mirror-cache"
+	MirrorName      = "mirror.berth.internal" // its name on an org's network
+	MirrorPort      = "8080"
+	MirrorURL       = "http://" + MirrorName + ":" + MirrorPort
+	MirrorVar       = "BERTH_MIRROR" // org.env: "on" for mirror mode
 )
 
 // What the container writes for the host to read.
@@ -44,12 +59,14 @@ const (
 	FirewallScript   = "init-firewall.sh"                // on PATH: `apply` (the default), `narrow`, `unnarrow` and `presets`
 	SecretDrop       = "berth-secret-drop"               // on PATH: --list and --show KEY, for `env accept` (#10)
 	RemoteRetry      = "/run/rc-retry"                   // rc-supervisor.sh: created to end its wait now (#7)
-	GitTransport     = "git-transport"                   // on PATH: `apply` (the default) and `show` (#103)
-	TmuxSession      = "main"                            // entrypoint.sh; attach and ttyd join it
-	EnvKeys          = "CCENV_ENV_KEYS"                  // org.env: custom vars the entrypoint snapshots for SSH
-	CredentialsVar   = "BERTH_CREDENTIALS"               //nolint:gosec // a variable's name: "mediated" or stored (org.env, compose.mediated.yml)
-	SSHPortInside    = "2222"                            // compose.yml: ${SSH_PORT}:2222
-	TTYDPortInside   = "7681"                            // compose.yml: ${TTYD_PORT}:7681
+	// MirrorEnvScript points the package clients at the mirror (POSIX sh, sourced).
+	MirrorEnvScript = "/usr/local/lib/claude-env/mirror-env.sh"
+	GitTransport    = "git-transport"     // on PATH: `apply` (the default) and `show` (#103)
+	TmuxSession     = "main"              // entrypoint.sh; attach and ttyd join it
+	EnvKeys         = "CCENV_ENV_KEYS"    // org.env: custom vars the entrypoint snapshots for SSH
+	CredentialsVar  = "BERTH_CREDENTIALS" //nolint:gosec // a variable's name: "mediated" or stored (org.env, compose.mediated.yml)
+	SSHPortInside   = "2222"              // compose.yml: ${SSH_PORT}:2222
+	TTYDPortInside  = "7681"              // compose.yml: ${TTYD_PORT}:7681
 )
 
 // Lines Claude Code itself writes to the Remote Control log, which the host greps for. They come

@@ -59,17 +59,25 @@ func (a *App) setSecret(o, key, fileValue, envValue string) error {
 	return a.Host.FS.WriteFileAtomic(p, []byte(fileValue), 0o600)
 }
 
-// execLoader wraps a command run with `docker exec` for a migrated org, so it gets the org's secrets
-// and custom variables (exec'd processes don't inherit the entrypoint's environment). It's inline,
-// so it also works in containers still running an older image. For an org that isn't migrated the
-// command is unchanged (its values come from the container's environment, as before).
+// execLoader wraps a command run with `docker exec`, which doesn't inherit the entrypoint's
+// environment: for a migrated org so it gets the org's secrets and custom variables, and for one in
+// mirror mode so its package clients use the mirror. It's inline, so it also works in containers
+// still running an older image. For any other org the command is unchanged (its values come from
+// the container's environment, as before).
 func (a *App) execLoader(o string, cmd ...string) []string {
-	if !a.migrated(o) {
+	script := ""
+	if a.migrated(o) {
+		script = `for f in ` + contract.SecretsEnv + `/*; do [ -f "$f" ] || continue; k=${f##*/}; ` +
+			`case "$k" in ""|[0-9]*|*[!A-Z0-9_]*) continue ;; esac; export "$k=$(cat "$f")"; done; `
+	}
+	// After the secrets: a variable the org sets itself wins over the mirror's.
+	if a.mirrorApplied(o) {
+		script += `[ ! -r ` + contract.MirrorEnvScript + ` ] || . ` + contract.MirrorEnvScript + `; `
+	}
+	if script == "" {
 		return cmd
 	}
-	script := `for f in ` + contract.SecretsEnv + `/*; do [ -f "$f" ] || continue; k=${f##*/}; ` +
-		`case "$k" in ""|[0-9]*|*[!A-Z0-9_]*) continue ;; esac; export "$k=$(cat "$f")"; done; exec "$@"`
-	return append([]string{"sh", "-c", script, "berth-secrets"}, cmd...)
+	return append([]string{"sh", "-c", script + `exec "$@"`, "berth-secrets"}, cmd...)
 }
 
 // SecretsMigrate is `berth secrets migrate <org> [--no-backup]`: move the org's secrets and custom

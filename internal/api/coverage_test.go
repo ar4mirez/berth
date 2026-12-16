@@ -49,6 +49,9 @@ var notServed = map[string]string{
 	"attach ": session, "shell ": session, "claude ": session, "exec ": session,
 	"fw edit": never + "an editor on the allowlist: allow and deny are",
 
+	// The package mirror: the mode is set on the host's command line for now.
+	"fw mirror/": "no endpoint yet: mirror mode is read and set with berth fw <org> mirror", "fw mirror/<mode>": "no endpoint yet: mirror mode is read and set with berth fw <org> mirror",
+
 	// Not for the API.
 	"completion ": never + "a shell script", "connect ": never + "a tunnel from the operator's own machine",
 	"install ": never + "it installs berth on a machine", "parity-check ": never + "the cutover from ccenv",

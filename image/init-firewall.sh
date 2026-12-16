@@ -6,7 +6,9 @@
 #   init-firewall.sh presets             list available @presets
 # File format: one entry per line. `mode on|off`, a domain (or `*.domain`), an IPv4 address or range,
 # or `@preset`. An entry that is none of these is skipped with a warning, and the rest still applies
-# (#104). Exit codes: 0 applied; 3 applied, but something was skipped, DNS allowlisting is down, or
+# (#104). For an org in mirror mode (/config/mirror, which the host writes: docs/guides/mirror.md),
+# the registries berth's package mirror serves are off berth's own lists, and the mirror is on them;
+# what firewall.txt names itself stays. Exit codes: 0 applied; 3 applied, but something was skipped, DNS allowlisting is down, or
 # DNS doesn't answer (#98); anything else, not applied.
 #
 # A narrow list (`berth fw <org> narrow`) stands in for firewall.txt until it is cleared: what is
@@ -65,6 +67,20 @@ declare -A PRESETS=(
   [azure]="login.microsoftonline.com management.azure.com"
   [debian]="deb.debian.org security.debian.org"
 )
+
+# --- Mirror mode ---------------------------------------------------------------------------------
+# /config/mirror is there when the container was made in mirror mode. Its name resolves on the org's
+# network only, where berth attaches it.
+MIRROR_CONF=/config/mirror
+MIRROR_NAME=mirror.berth.internal
+mirrored=""
+if [ -e "$MIRROR_CONF" ]; then
+  mirrored=1
+  BASE="${BASE/registry.npmjs.org/$MIRROR_NAME}"
+  PRESETS[node]="nodejs.org $MIRROR_NAME"
+  PRESETS[python]="$MIRROR_NAME"
+  PRESETS[go]="go.dev $MIRROR_NAME"
+fi
 
 if [ "${1:-apply}" = "presets" ]; then
   for k in $(printf '%s\n' "${!PRESETS[@]}" | sort); do printf '@%-10s %s\n' "$k" "${PRESETS[$k]}"; done
@@ -241,6 +257,9 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
   {
     echo "listen-address=127.0.0.1"; echo "bind-interfaces"; echo "no-resolv"; echo "cache-size=1000"
     echo "log-queries=extra"   # what dns_log reads the refused lookups from
+    # The mirror is attached a moment after the container starts, and gets a new address when berth
+    # replaces it: neither "no such name" nor an old address may be kept long.
+    [ -z "$mirrored" ] || { echo "no-negcache"; echo "max-cache-ttl=30"; }
     # No upstream for the rest: a name is forwarded only when a `server=/name/` line has it. dnsmasq
     # matches a name and everything under it, and has no wildcard: `*.example.com` goes in as
     # `example.com`.

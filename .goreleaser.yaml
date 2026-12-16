@@ -27,6 +27,8 @@ builds:
       # The released image (#41): set by the release workflow; empty in snapshots.
       - -X github.com/ar4mirez/berth/internal/assets.PublishedImage={{ index .Env "BERTH_IMAGE" }}
       - -X github.com/ar4mirez/berth/internal/version.Image={{ index .Env "BERTH_IMAGE" }}
+      # The package mirror's image, the same way.
+      - -X github.com/ar4mirez/berth/internal/assets.PublishedEgressImage={{ index .Env "BERTH_EGRESS_IMAGE" }}
     goos: [linux, darwin]
     goarch: [amd64, arm64]
 

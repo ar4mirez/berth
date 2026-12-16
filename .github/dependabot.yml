@@ -22,3 +22,9 @@ updates:
     directory: /image
     schedule: {interval: weekly}
     labels: [dependencies, area:image, restarts-orgs]
+  # The build image's digest in egress/Dockerfile: the package mirror's. A new one reaches a host at
+  # an org's next restart there; it restarts no org for it alone.
+  - package-ecosystem: docker
+    directory: /egress
+    schedule: {interval: weekly}
+    labels: [dependencies, area:image]

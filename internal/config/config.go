@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -120,6 +121,27 @@ type File struct {
 	Engine string `yaml:"engine"`
 	// Bind is BIND_ADDR for new orgs on this machine (#58); "" keeps ccenv's default.
 	Bind string `yaml:"bind"`
+	// MirrorGoHosts are Go module hosts the package mirror fetches besides its built-in list
+	// (docs/guides/mirror.md).
+	MirrorGoHosts []string `yaml:"mirror_go_hosts"`
+}
+
+// moduleHost is a Go module path's first element.
+var moduleHost = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// ResolveMirrorGoHosts is mirror_go_hosts from config.yaml.
+func ResolveMirrorGoHosts(in Inputs) ([]string, error) {
+	cf := ConfigPath(in)
+	fc, err := readFile(cf)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range fc.MirrorGoHosts {
+		if !moduleHost.MatchString(h) {
+			return nil, fmt.Errorf("%s: mirror_go_hosts: %q isn't a host name (like go.example.com)", cf, h)
+		}
+	}
+	return fc.MirrorGoHosts, nil
 }
 
 // ResolveBind is this machine's default bind for new orgs: $BERTH_BIND, else bind: in config.yaml.

@@ -76,6 +76,12 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"Remote Control supervisor: the process restart stops", shipped(t, "image/rc-supervisor.sh"), `PROC="^$CLAUDE remote-control"`},
 		{"Remote Control supervisor: the log line restart waits for", shipped(t, "image/rc-supervisor.sh"), `log "` + RemoteControlStarting + `"`},
 		{"Remote Control supervisor: the blocked line", shipped(t, "image/rc-supervisor.sh"), `log "` + RemoteControlBlocked + `, retrying in 1h"`},
+		{"mirror mode: the firewall reads the host's file", firewall, "MIRROR_CONF=" + MirrorFile + "\n"},
+		{"mirror mode: the mirror's name on the allowlist", firewall, "MIRROR_NAME=" + MirrorName + "\n"},
+		{"mirror mode: the entrypoint copies the host's file", entrypoint, "install -m 644 " + MirrorFile + " /etc/claude-env/mirror\n"},
+		{"mirror mode: the variables, for what starts", entrypoint, ". " + MirrorEnvScript + "\n"},
+		{"mirror mode: the variables, for shells", shipped(t, "image/bashrc.sh"), ". " + MirrorEnvScript + "; fi\n"},
+		{"mirror mode: the variables' script is shipped", dockerfile, "mirror-env.sh secrets-env.sh uid-remap.sh /usr/local/lib/claude-env/"},
 		{"runtime UID remap: first in the entrypoint", entrypoint, ". /usr/local/lib/claude-env/uid-remap.sh\n"},
 	}
 	for _, c := range checks {
