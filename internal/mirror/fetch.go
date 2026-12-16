@@ -45,7 +45,7 @@ func (s *Server) request(ctx context.Context, method, url, accept string) (*http
 	if accept != "" {
 		req.Header.Set("Accept", accept)
 	}
-	return s.client.Do(req)
+	return s.client.Do(req) // #nosec G704 -- url is one of the fixed Upstreams plus a checked path; redirects are held to them (New)
 }
 
 // statusError reads a response that isn't 200.

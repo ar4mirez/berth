@@ -67,7 +67,6 @@ Lockfiles stay as the public registries would write them for Go (`go.sum`), npm 
 ## Limits
 
 - **Go module hosts.** The Go proxy fetches any host a module path names, so the mirror takes a fixed list: the large forges and the well-known module domains. A module from another host is refused with a message naming that host.
-
 - **A repo that sets `GOPROXY`** (in its `mise.toml`, for one) overrides the mirror, and then fails, since the registry isn't allowed. Private modules still need `GOPRIVATE` and a registered repo.
 - **uv** needs 0.13.13 or later. An older one ignores the variables, and fails against `pypi.org`.
 - **yarn, corepack and bun** are not pointed at the mirror yet. Their registries are off the allowlist in mirror mode, so their installs fail.
