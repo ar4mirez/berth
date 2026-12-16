@@ -65,9 +65,9 @@ func TestClassifyValue(t *testing.T) {
 		"https://api.example.com/v1/things", "http://proxy.example.com:3128", "git@github.com:acme/widget.git",
 		"API_URL OPENROUTER_API_KEY ANTHROPIC_BASE_URL", "@python @go my-org/private-packages", "UTC", "xterm-256color",
 		"task-list-of-things-to-do-later", "${PATH}:/opt/thing", "node:24-bookworm-slim",
-		"socket-path-221-r2#1", "add-retry-to-the-runner#12", "$XDG_RUNTIME_DIR/lucy/lucy.sock",
-		"Listen on $XDG_RUNTIME_DIR/lucy/lucy.sock, then report.", "${XDG_RUNTIME_DIR}/lucy/lucy.sock",
-		"--socket=$XDG_RUNTIME_DIR/lucy/lucy.sock", "$HOME/.config/acme/settings-v2.json",
+		"socket-path-221-r2#1", "add-retry-to-the-runner#12", "$XDG_RUNTIME_DIR/acme/acme.sock",
+		"Listen on $XDG_RUNTIME_DIR/acme/acme.sock, then report.", "${XDG_RUNTIME_DIR}/acme/acme.sock",
+		"--socket=$XDG_RUNTIME_DIR/acme/acme.sock", "$HOME/.config/acme/settings-v2.json",
 	} {
 		if got := ClassifyValue("SETTING", v); got != KindNone {
 			t.Errorf("%q: %s, want none", v, got)

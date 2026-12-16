@@ -100,11 +100,11 @@ func TestCredentialCheck(t *testing.T) {
 	uuid := "9b2f6c1e-4a7d-4f0b-9c3e-1d5a8b7c6e2f"
 	type variable struct{ name, value, check string }
 	cases := []variable{
-		{"LUCY_RUN", "socket-path-221-r2#1", ""},
-		{"LUCY_GOAL", "Serve on $XDG_RUNTIME_DIR/lucy/lucy.sock and stop.", ""},
+		{"ACME_RUN", "socket-path-221-r2#1", ""},
+		{"ACME_GOAL", "Serve on $XDG_RUNTIME_DIR/acme/acme.sock and stop.", ""},
 
 		{"SERVICE_API_KEY", "socket-path-221-r2#1", checkName},
-		{"SERVICE_SECRET", "$XDG_RUNTIME_DIR/lucy/lucy.sock", checkName},
+		{"SERVICE_SECRET", "$XDG_RUNTIME_DIR/acme/acme.sock", checkName},
 		{"GH_TOKEN", "placeholder", checkName},
 		{"SOME_TOKEN", random62, checkEntropy},
 		{"SOME_TOKEN", "gh" + "p_R4nd0mFixtureValueForTests0123456789", checkShape},
@@ -119,7 +119,7 @@ func TestCredentialCheck(t *testing.T) {
 		{"V", hex32, checkHex},
 		{"V", uuid, checkHex},
 		{"V", "$HOME/" + hex32, checkHex},
-		{"V", "$XDG_RUNTIME_DIR/lucy/" + hex32, checkHex},
+		{"V", "$XDG_RUNTIME_DIR/acme/" + hex32, checkHex},
 
 		{"V", random62, checkEntropy},
 		{"V", random64, checkEntropy},
@@ -129,7 +129,7 @@ func TestCredentialCheck(t *testing.T) {
 		{"V", random62[:12] + "#" + random62[12:], checkEntropy},
 		{"V", random62 + "#1", checkEntropy},
 		{"V", "$HOME/" + random62, checkEntropy},
-		{"V", "$XDG_RUNTIME_DIR/lucy/" + random62, checkEntropy},
+		{"V", "$XDG_RUNTIME_DIR/acme/" + random62, checkEntropy},
 		{"V", "goal#$" + random62, checkEntropy},
 	}
 	// The token variables, and the shapes with a '#' or a '$' against them, stay credentials.
