@@ -138,8 +138,10 @@ func TestMiseVersionsPage(t *testing.T) {
 		f.g.mu.Unlock()
 		wantStatus(t, path, f.get(t, path), http.StatusOK)
 		f.g.mu.Lock()
-		if len(f.g.seen) != 1 || f.g.seen[0].URL.RawQuery != query {
-			t.Errorf("GET %s: asked %d times, query %q, want %q", path, len(f.g.seen), f.g.seen[0].URL.RawQuery, query)
+		if len(f.g.seen) != 1 {
+			t.Errorf("GET %s: asked %d times, want 1", path, len(f.g.seen))
+		} else if got := f.g.seen[0].URL.RawQuery; got != query {
+			t.Errorf("GET %s: query %q, want %q", path, got, query)
 		}
 		f.g.mu.Unlock()
 	}

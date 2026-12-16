@@ -31,7 +31,8 @@ func (s *Server) serveGems(w http.ResponseWriter, r *http.Request, rest string) 
 		len(segs) == 1 && gemSpecIndexes[segs[0]]:
 		// Sent whole, whatever the request asks: bundler asks for the end of a file it has
 		// (Range), and the end of this copy may not fit the start of that one.
-		s.serveRewritten(w, r, d, func(doc []byte, _ string) ([]byte, error) { return doc, nil })
+		r.Header.Del("Range")
+		s.serve(w, r, d)
 	case len(segs) == 4 && segs[0] == "api" && segs[1] == "v1" && segs[2] == "versions" &&
 		strings.HasSuffix(segs[3], ".json") && gemName.MatchString(segs[3]):
 		s.serve(w, r, d)
