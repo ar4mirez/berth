@@ -144,7 +144,15 @@ timeout 8 bash -c "exec 3<>/dev/tcp/$gl_ip/22" || fail "root can't reach a liste
 ! n timeout 6 bash -c "exec 3<>/dev/tcp/$gl_ip/22" 2>/dev/null || fail "a session reaches gitlab.com's SSH directly"
 
 step="git, npm, Claude Code, pip and go through the proxy"
-n git ls-remote https://github.com/octocat/Hello-World HEAD | grep -q . || fail "git over https"
+# git over HTTPS to a registered repo goes through the proxy. Not GitHub's (or GitLab's, Bitbucket's):
+# without a gh sign-in the image rewrites those to SSH through the git guard, checked above.
+mkdir -p /etc/claude-env; echo t-ci > /etc/claude-env/org
+printf 'hello https://codeberg.org/forgejo/forgejo.git\n' > /config/repos.txt; chmod 644 /config/repos.txt
+printf 'mode on\nexample.com\n@node\ncodeberg.org\n' > /config/firewall.txt
+fw apply
+n git ls-remote https://codeberg.org/forgejo/forgejo.git HEAD | grep -q . || fail "git over https"
+grep -F '"host":"codeberg.org"' /var/log/berth-egress/requests.log | grep -qF '"decision":"allowed"' \
+  || fail "git didn't go through the proxy: $(tail -n 5 /var/log/berth-egress/requests.log)"
 n npm view ms version --fetch-retries=0 >/dev/null || fail "npm"
 # The model provider: with a key that isn't one, the API itself answers that it isn't, through the
 # proxy (the request log has the tunnel allowed), not the firewall or the proxy.
@@ -162,11 +170,14 @@ if [ -z "${BERTH_SKIP_TOOLCHAINS:-}" ]; then
     mise exec uv@latest -- uv pip install -q --python /tmp/pyv/bin/python six==1.17.0
     /tmp/pyv/bin/python -c "import six; assert six.__version__ == \"1.17.0\""' || fail "pip (uv) from PyPI"
 fi
-printf 'mode on\nexample.com\n@go\n' > /config/firewall.txt
+printf 'mode on\nexample.com\n@go\n@mise\n' > /config/firewall.txt
 fw apply
 if [ -z "${BERTH_SKIP_TOOLCHAINS:-}" ]; then
   n bash -c 'set -e; export HOME=/tmp/home; mkdir -p $HOME /tmp/gop && cd /tmp/gop
-    mise exec go@1.27.5 -- sh -c "go mod init probe >/dev/null 2>&1; GOMODCACHE=/tmp/gomod GOFLAGS=-modcacherw go get golang.org/x/text@v0.21.0"' \
+    # The toolchain from dl.google.com (mise lists Go versions with git, which the repo guard refuses).
+    curl -fsSL "https://dl.google.com/go/go1.27.5.linux-$(dpkg --print-architecture).tar.gz" | tar -xz -C /tmp
+    export PATH=/tmp/go/bin:$PATH
+    go mod init probe >/dev/null 2>&1; GOMODCACHE=/tmp/gomod GOFLAGS=-modcacherw go get golang.org/x/text@v0.21.0' \
     || fail "go"
 fi
 
@@ -193,7 +204,8 @@ sleep 1
 init-firewall.sh proxy >/dev/null 2>&1 || true
 status_is '.*egress proxy down.*'
 grep -qx 'proxy down' /run/berth-firewall.effective || fail "berth-asks isn't told: $(cat /run/berth-firewall.effective)"
-kill "$squatter"; wait "$squatter" 2>/dev/null || true
+# $squatter is the shell running n(), not node: end the listener itself.
+pkill -u node -f "listen\(3128" || true; wait "$squatter" 2>/dev/null || true
 sleep 1
 fw proxy
 status_is 'on [0-9]+'
