@@ -259,7 +259,7 @@ shows the same case as `(listed but missing)`.
 - `entries` are the file's lines that aren't blank or comments, as written.
 - `live` is the running container's `/run/firewall.status` (`on <N>` or `off`). It's `unknown` if it can't be read,
   and `null` when the org is down. A note in parentheses follows when the list applied with a problem:
-  `on 187 (1 skipped)`, `on 187 (dnsmasq isn't running, DNS not answering)`.
+  `on 187 (1 skipped)`, `on 187 (dnsmasq isn't running, DNS not answering)`, `on 187 (egress proxy down)`.
 - `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"provider": "anthropic", "entries": ["@provider", "proxy.golang.org"], "applied": true}`, and `live` then reads `on 14 narrowed`. `provider` is the provider an `@provider` entry stands for. `applied` is `false` while a narrow or unnarrow hasn't finished (`live` reads `on 0 narrowed (not applied yet)`): the rules in force may not match the list. It is `null` when there is none, or the org is down. A list the container can't read is `{"provider": "", "entries": [], "applied": true}`: nothing is allowed.
 - An empty allowlist is `"entries": []` with exit 0. The text output exits 1 in that case, as ccenv does.
 
@@ -492,7 +492,7 @@ What the firewall refused, or was asked to open by a caller that may not widen i
 | `entry`, `kind` | what an answer allows or denies, as `firewall.txt` takes it: `name`, `address`, `range`, `preset`, or `off` (the entry is `mode off`) |
 | `sources` | `refused` (the firewall refused it), `requested` (a caller that may not widen asked for it), or both |
 | `ports`, `count`, `first`, `last` | the ports of refused connections (none for a refused lookup), how often, and when |
-| `flags` | warnings, each a `code` (`lookalike`, `punycode`, `random`, `uploads`, `private`, `resolver`, `broad`, `address`, `off`, `owner-only`) and a `text` |
+| `flags` | warnings, each a `code` (`lookalike`, `punycode`, `random`, `uploads`, `private`, `resolver`, `broad`, `address`, `off`, `owner-only`, `via`: a private address the [egress proxy](guides/firewall.md#the-egress-proxy) refused for the listed names it names) and a `text` |
 | `question`, `answers` | the ask in words, and what the owner can answer: `once`, `always`, `deny`. An `owner-only` ask (a refused public or shared domain, which would allow names nobody asked about) has `deny` alone; the owner allows such a domain with `berth fw allow` |
 
 ## `berth.asks/v1`: `GET /v1/asks`

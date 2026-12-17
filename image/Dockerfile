@@ -62,6 +62,10 @@ RUN usermod -p '*' node \
 
 # dnsmasq's own user: only it may ask the resolver outside the container (init-firewall.sh).
 RUN useradd --system --uid 453 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin berth-dns
+# The egress proxy's own user, and where it logs: its folder is its own and root's, so nothing a
+# session runs reads what it was asked for (the names are the session's own choice).
+RUN useradd --system --uid 454 --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin berth-proxy \
+    && install -d -m 700 -o berth-proxy -g berth-proxy /var/log/berth-egress
 # Where `berth fw <org> narrow` leaves its list: root's, and gone with the container.
 RUN install -d -m 755 -o root -g root /var/lib/berth-firewall
 
@@ -106,7 +110,10 @@ COPY berth-tools /usr/local/bin/
 # berth-asks: what the firewall refused and the owner is asked about. The entrypoint runs its
 # recorder as root; a session runs it to see the state, and its Claude hook says what was refused.
 COPY berth-asks /usr/local/bin/
-RUN chmod 755 /usr/local/bin/git-ssh-guard /usr/local/bin/git-remote-berth /usr/local/bin/git-transport /usr/local/bin/berth-secret-drop /usr/local/bin/berth-proc /usr/local/bin/berth-tools /usr/local/bin/berth-asks \
+# berth-egress-proxy: the way out for a session (docs/guides/firewall.md#the-egress-proxy). init-firewall.sh
+# starts it as berth-proxy, and the rules let only that user reach what a name resolves to (root: GitHub's SSH and HTTPS, a listed GitLab's or Bitbucket's SSH).
+COPY berth-egress-proxy /usr/local/bin/
+RUN chmod 755 /usr/local/bin/git-ssh-guard /usr/local/bin/git-remote-berth /usr/local/bin/git-transport /usr/local/bin/berth-secret-drop /usr/local/bin/berth-proc /usr/local/bin/berth-tools /usr/local/bin/berth-asks /usr/local/bin/berth-egress-proxy \
     && chmod 644 /usr/local/lib/claude-env/* \
     && install -d -m 700 -o root -g root /opt/claude-secrets \
     && printf '%s\n' 'Defaults!/usr/local/bin/git-ssh-guard env_keep += "GIT_PROTOCOL"' \
@@ -120,6 +127,15 @@ RUN chmod 755 /usr/local/bin/git-ssh-guard /usr/local/bin/git-remote-berth /usr/
     && mkdir -p /etc/claude-env \
     && git config --system include.path /etc/claude-env/git-transport.gitconfig \
     && GIT_TRANSPORT=ssh /usr/local/bin/git-transport apply
+
+# What a session reaches goes through the egress proxy (init-firewall.sh starts it): HTTPS_PROXY
+# and NODE_USE_ENV_PROXY (Node's own fetch) say where, and a program that ignores them has no route.
+# The mirror, and this container itself, are reached direct. After every RUN above, which download.
+ENV HTTPS_PROXY=http://127.0.0.1:3128 \
+    https_proxy=http://127.0.0.1:3128 \
+    NO_PROXY=mirror.berth.internal,localhost,127.0.0.1 \
+    no_proxy=mirror.berth.internal,localhost,127.0.0.1 \
+    NODE_USE_ENV_PROXY=1
 
 ENV LANG=en_US.UTF-8 \
     SHELL=/bin/bash \

@@ -64,7 +64,7 @@ A refusal of something that isn't one host, such as a lookup of `co.uk` or `comp
 
 `berth fw show acme` says how many asks wait, the [dashboard](web.md) lists them on the org's Firewall tab with the three answers, and the [API](../api.md#asks) has them as documents and as an event stream. In the container, `berth-asks` shows what was refused and what became of it, and a Claude Code hook tells the session `host X refused, owner asked` right after the tool call that hit it.
 
-**What is recorded.** Refused lookups (the name), and refused connections made by address (the address and port). A record holds only what was measured: the host, the port, how often and when. No text from the program that tried, and only a plain hostname or IPv4 address. Which process or session tried is not recorded: by the time anything could ask, the socket is gone. A name the program chose can still carry data to *you*, and allowing it would carry it to whoever runs that domain, so look at the flags an ask comes with (a name that looks like it encodes data, one nearly the same as a common registry, a host anyone can receive data on, punycode, a private or public-resolver address).
+**What is recorded.** Refused lookups (the name), `CONNECT`s the [egress proxy](#the-egress-proxy) refused (the host and port), and refused connections made by address (the address and port). A record holds only what was measured: the host, the port, how often and when. No text from the program that tried, and only a plain hostname or IPv4 address. Which process or session tried is not recorded: by the time anything could ask, the socket is gone. A name the program chose can still carry data to *you*, and allowing it would carry it to whoever runs that domain, so look at the flags an ask comes with (a name that looks like it encodes data, one nearly the same as a common registry, a host anyone can receive data on, punycode, a private or public-resolver address).
 
 **Limits.** 100 hosts are kept at once and 20 new ones are taken a minute; a full list makes room only by dropping one unseen for an hour. `fw asks` shows five, the newest first (`--all` for the rest). What is past a limit stays blocked and is counted. IPv6 addresses aren't recorded (IPv6 egress is dropped).
 
@@ -117,6 +117,21 @@ firewall: WARNING skipped (see above): web-git-*.example.app. Remove each with: 
 
 `berth fw show acme` then shows `live: on 187 (1 skipped)`. At a container start, the same lines are in `berth logs acme`.
 
+## The egress proxy
+
+A session reaches a listed name through a proxy inside the container, and only through it. The proxy runs as its own user (`berth-proxy`) and listens on `127.0.0.1:3128`. The shell and every `docker exec` get `HTTPS_PROXY`, and Node's own `fetch` is told to use it (`NODE_USE_ENV_PROXY=1`), so `npm`, `pip`, `go`, `cargo`, `git` over HTTPS, `curl` and Claude Code need nothing set up. **This changes what the firewall protects**: before, the allowlist held the addresses a name resolved to and any program could connect to them, so a listed name that shared an address (a CDN, a cloud load balancer) opened every other name behind it. Now the rules let only the proxy connect to those addresses, and the proxy decides by name. Root (for the git guard) may connect only to GitHub's published ranges, on TCP 22 (SSH) and 443 (HTTPS), and to what `github.com` resolves to on TCP 22 alone (GitHub often refuses to give out its ranges, and the git guard's SSH must not depend on that), and the same when `gitlab.com` or `bitbucket.org` is listed (`@gitlab`, `@bitbucket`) (the resolver adds the addresses of the names under each too, which are GitHub's, GitLab's and Bitbucket's own). Each only while the allowlist (or the narrow list) has those addresses too: not to any other listed name's addresses, and not to another port. berth's own fetch of GitHub's ranges (`api.github.com/meta`) goes through the proxy like a session's request. Git over SSH to any other host has no route.
+
+- **What the proxy allows** is what the rules allowed: the allowlist (or the [narrow list](#narrowing-for-a-while)), what an owner allowed once and until when, and not a host the owner answered `deny` for (`berth fw answer <id> deny`, which writes `firewall.deny`): that host exactly, not the names under it, whatever else allows it. `mode off` lets everything through it, denied hosts included, as before.
+- **It doesn't open the traffic.** A `CONNECT` is a tunnel, and the proxy never sees what is inside: no token, no body. It checks the one thing it can read, the server name in the TLS hello, and refuses the tunnel unless that name is the host the program asked for. A tunnel with another name, with no name, or that hides it (Encrypted Client Hello), is refused, and so is anything that isn't TLS. Any hello that carries an Encrypted Client Hello extension is refused, even when its server name is the host asked for: that includes the placeholder ("GREASE") one Chromium- and Firefox-based clients send by default, so a browser (Playwright's Chromium, for one) pointed at the proxy is refused for every HTTPS site. Each such refusal is in the requests log with reason `ech`. It is not an ask: the host is allowed already, so allowing it can't help, and `berth-asks` doesn't show it. Letting a GREASE hello through is a possible follow-up; for now the proxy fails closed. That check stops a tunnel whose server name isn't the host asked for. It can't stop a program that sends the right server name and then a different HTTP `Host` header inside TLS, which some CDNs still route by (domain fronting): the proxy never sees inside the tunnel. The proxy resolves and dials the name itself, and refuses a name that points at a private or reserved address (the container's own network, the host, link-local, `10.0.0.0/8` and the like), unless you listed that address too. Such a refusal is an [ask](#asks) for the address, naming the listed host it was refused for (`! what registry.corp.example resolves to`): answer it, or list the address with `berth fw allow`.
+- **A program that ignores the proxy has no route.** Java and other programs that don't read `HTTPS_PROXY`, plain `http://` to a listed name, and protocols other than HTTPS and root's SSH (to GitHub, and to a listed GitLab or Bitbucket) fail at once, like any blocked host. Give such a program the proxy (`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128`) or use HTTPS. Addresses you listed (`172.18.0.1`, `10.20.0.0/16`) and the [package mirror](mirror.md) are reached directly, so `http://` to them works.
+- **It fails closed.** If the proxy stops, nothing leaves the container by name until it is running again: berth checks it every few seconds and starts it again. While it is down, `berth fw show` says `live: on 187 (egress proxy down)`, and `berth-asks` says so in the container.
+- **A session can't reach the proxy's user, its policy or its logs.** The policy (`/run/berth-egress.policy`) is root's and read-only to everyone else, the proxy's folder under `/var/log` is its own and root's alone, and a session can't signal the proxy or change its rules.
+- **Every request is logged** in that folder (root only, read with `docker exec claude-acme /bin/cat /var/log/berth-egress/requests.log`): time, host, port, what was decided and why. Never what was sent. A refused `CONNECT` also feeds [the asks](#asks), as a refused lookup does.
+
+Limits to know: a different `Host` header inside the tunnel can't be seen (above). Plain DNS lookups are still answered by the container's own resolver only for listed names, so a name can't be carried out in a lookup.
+
+An org that is not recreated keeps the old rules and the old address-based allowlist until its container is recreated onto an image that has the proxy.
+
 ## DNS
 
 Names resolve through a resolver inside the container (dnsmasq), and only it may ask the one Docker gave the container.
@@ -125,7 +140,7 @@ goes. Every other name is **refused** inside the container, so a lookup of an un
 to any other resolver is refused too. A program sees a refused name as one that doesn't resolve
 (`Could not resolve host`, `Temporary failure in name resolution`).
 
-- **The name has to be listed**, even when its address is already allowed. If you allow an address or a range
+- **The name has to be listed**, even when its address is already allowed (the [proxy](#the-egress-proxy) decides by name). If you allow an address or a range
   (`10.20.0.0/16`), also allow the names you use in it (`db.corp.internal`). The same goes for a name that only shares
   GitHub's addresses: GitHub's own (`github.com`, `githubusercontent.com` and what is under them) are allowed, but
   `ghcr.io` (in `@docker`) or a `github.io` site has to be listed.
@@ -208,7 +223,7 @@ While an org is narrowed:
 
 Through the [API](../api.md), both need the `admin` scope, and no MCP server offers them: the list is the caller's to choose, so it can add a host as well as take hosts away. A caller with the `restart` scope can recreate a container, which drops its list.
 
-Like the allowlist, a narrow list allows addresses. A listed name on a shared address (a CDN) lets through whatever else answers there to a program that connects by address. With `@provider`, the provider's own hosts are reachable with any account's key.
+Like the allowlist, a narrow list's names are reached through the [egress proxy](#the-egress-proxy), which decides by name, so a listed name on a shared address (a CDN) doesn't open whatever else answers there. With `@provider`, the provider's own hosts are reachable with any account's key.
 
 ## On a registered host
 

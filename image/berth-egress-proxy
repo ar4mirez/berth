@@ -1,0 +1,481 @@
+#!/usr/bin/env node
+// berth-egress-proxy: the one way out of an org's container for what runs as `node`
+// (docs/guides/firewall.md#the-egress-proxy). It is an HTTP CONNECT proxy on 127.0.0.1, started by
+// init-firewall.sh as its own user (berth-proxy), and iptables lets only that user (and root, only GitHub's SSH and
+// HTTPS and a listed GitLab's or Bitbucket's SSH, for the git guard) reach the addresses the allowlist resolves to. A session is given
+// HTTPS_PROXY; a program that ignores it has no route.
+//
+// There is no interception: the proxy never decrypts anything, so it never sees a token. For a
+// CONNECT to <host>:<port> it
+//   1. refuses it unless <host> is allowed by the policy (below), a name the allowlist covers, or
+//      an address inside one of its address entries;
+//   2. resolves <host> itself (through dnsmasq, which forwards only allowlisted names), refuses
+//      what resolves to a private, loopback or link-local address unless an address entry covers
+//      it (the owner is asked about the address), and connects to that address;
+//   3. answers "200", then reads the client's first bytes, and requires a TLS ClientHello whose
+//      server name is <host>: with another name, no name, or Encrypted Client Hello (which hides the
+//      name), it ends the connection with a TLS alert. That stops a mismatched server name, not a
+//      different HTTP Host inside TLS (domain fronting, where a CDN allows it);
+//   4. passes the bytes both ways, unread, until one side closes.
+// A CONNECT to an address entry's address is passed through as it is: nothing says what the client
+// speaks, and the owner allowed the address itself. Plain HTTP, and anything else that isn't TLS,
+// is refused for a name.
+//
+// The policy is /run/berth-egress.policy, written by init-firewall.sh (root's, so nothing a session
+// runs can change it): the allowlist, the narrow list, what the owner allowed once and denied.
+// A policy that is missing or can't be read allows nothing. Every request is logged for root only,
+// and what was refused because it isn't allowed is also in refused.log, where berth-asks reads it
+// and the owner is asked.
+'use strict';
+const fs = require('fs');
+const net = require('net');
+const dns = require('dns');
+
+const DEFAULTS = {
+  policy: '/run/berth-egress.policy',
+  logDir: '/var/log/berth-egress',
+  listen: '127.0.0.1:3128',
+};
+const LIMITS = {
+  head: 8192,            // the CONNECT request's header
+  hello: 65536,          // the ClientHello, whatever the records it comes in
+  handshake: 10000,      // ms a client has to send its request and its ClientHello
+  connect: 8000,         // ms to connect to one address
+  tunnels: 512,          // open at once
+  pending: 256,          // not yet through the checks
+  logBytes: 1 << 20,     // a log file this size is kept as <file>.1, and a new one started
+  poll: 1000,            // ms between looks at the policy file
+};
+
+// --- the policy -----------------------------------------------------------------------------------
+
+const OCTET = '(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
+const IP_RE = new RegExp(`^${OCTET}(\\.${OCTET}){3}$`);
+const LABEL = '[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?';
+const NAME_RE = new RegExp(`^${LABEL}(\\.${LABEL})*$`);
+
+const ipNum = (ip) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+
+// cidr parses "1.2.3.4" or "1.2.3.0/24" into [first, last] addresses, or null.
+function cidr(s) {
+  const [ip, bits = '32', extra] = String(s).split('/');
+  if (extra !== undefined || !IP_RE.test(ip) || !/^[0-9]{1,2}$/.test(bits) || Number(bits) > 32) return null;
+  const size = 2 ** (32 - Number(bits));
+  const first = Math.floor(ipNum(ip) / size) * size;
+  return [first, first + size - 1];
+}
+
+// parsePolicy reads the policy's text. It begins with a header line, then one entry a line:
+//   mode on|off|narrowed [<epoch>]   off until <epoch>, when it has one: the allowlist applies again
+//   name <host> [<epoch>]            the host and every name under it, until <epoch> when it has one
+//   ip <address or range> [<epoch>]
+//   deny <host>                      that host exactly, never, whatever else allows it (not while off)
+// A line that can't be used allows nothing. Without the header the policy allows nothing at all.
+function parsePolicy(text) {
+  const p = { ok: false, gen: '', mode: 'on', offUntil: 0, names: [], ips: [], deny: [] };
+  const ls = String(text).split('\n');
+  const head = /^# berth egress policy v1 ([0-9A-Za-z.-]{1,40})$/.exec(ls[0]);
+  if (!head) return p;
+  p.ok = true;
+  p.gen = head[1];
+  for (const l of ls.slice(1)) {
+    const [kind, value, until, extra] = l.trim().split(/\s+/);
+    if (!kind || kind.startsWith('#') || extra !== undefined) continue;
+    const exp = until === undefined ? 0 : /^[0-9]{1,12}$/.test(until) ? Number(until) : -1;
+    if (exp < 0) continue;
+    if (kind === 'mode' && ['on', 'off', 'narrowed'].includes(value)) {
+      p.mode = value;
+      p.offUntil = value === 'off' ? exp : 0;
+    } else if (kind === 'name' && NAME_RE.test(String(value).toLowerCase().replace(/^\*\./, ''))) {
+      p.names.push({ name: value.toLowerCase().replace(/^\*\./, ''), until: exp });
+    } else if (kind === 'ip' && cidr(value)) {
+      p.ips.push({ range: cidr(value), until: exp });
+    } else if (kind === 'deny' && NAME_RE.test(String(value).toLowerCase())) {
+      p.deny.push(value.toLowerCase());
+    }
+  }
+  return p;
+}
+
+const covers = (list, host) => list.some((n) => host === n || host.endsWith(`.${n}`));
+const live = (e, now) => e.until === 0 || e.until > now;
+
+// decide is whether the policy lets a CONNECT to host (a lower-case name or a dotted address)
+// through, and why not: 'no-policy', 'denied', 'not-listed'. The reason is what is logged.
+function decide(p, host, now = Math.floor(Date.now() / 1000)) {
+  if (!p.ok) return { allow: false, reason: 'no-policy' };
+  if (p.mode === 'off' && (p.offUntil === 0 || p.offUntil > now)) return { allow: true, kind: 'any' };
+  if (IP_RE.test(host)) {
+    const n = ipNum(host);
+    if (p.ips.some((e) => live(e, now) && n >= e.range[0] && n <= e.range[1])) return { allow: true, kind: 'address' };
+    return { allow: false, reason: 'not-listed' };
+  }
+  if (p.deny.includes(host)) return { allow: false, reason: 'denied' };
+  if (covers(p.names.filter((e) => live(e, now)).map((e) => e.name), host)) return { allow: true, kind: 'name' };
+  return { allow: false, reason: 'not-listed' };
+}
+
+// inEntries is whether an address is inside one of the policy's address entries.
+function inEntries(p, ip, now = Math.floor(Date.now() / 1000)) {
+  const n = ipNum(ip);
+  return p.ips.some((e) => live(e, now) && n >= e.range[0] && n <= e.range[1]);
+}
+
+// RESERVED are the addresses a name may not resolve to: this host's own, the org's network, and
+// everything else that isn't the internet, unless an address entry names it.
+const RESERVED = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12',
+  '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16', '198.18.0.0/15', '198.51.100.0/24',
+  '203.0.113.0/24', '224.0.0.0/3'].map(cidr);
+const reserved = (ip) => { const n = ipNum(ip); return RESERVED.some(([a, b]) => n >= a && n <= b); };
+
+// --- TLS ----------------------------------------------------------------------------------------
+
+// HELLO_NEEDS_MORE is what parseClientHello answers while the ClientHello isn't all there.
+const HELLO_NEEDS_MORE = { more: true };
+// Extensions that hide or replace the server name: Encrypted Client Hello and its drafts' outer
+// extensions, and the earlier Encrypted SNI. A ClientHello with one can't be checked.
+const HIDING = new Map([[0xfe0d, 'ech'], [0xfd00, 'ech'], [0xffce, 'esni'], [0xffcf, 'esni'], [0xff02, 'esni']]);
+
+// parseClientHello reads a TLS ClientHello from the bytes so far: HELLO_NEEDS_MORE when they stop
+// short of it, { error } when they aren't one or can't be trusted to be read one way, else
+// { sni, hiding } (sni is lower case without a trailing dot, or '' when there is none, hiding the
+// extension that hides it, if any).
+function parseClientHello(buf) {
+  // The handshake message, from however many records carry it.
+  let at = 0;
+  let hs = Buffer.alloc(0);
+  for (;;) {
+    if (buf.length - at < 5) return HELLO_NEEDS_MORE;
+    if (buf[at] !== 0x16 || buf[at + 1] !== 3) return { error: 'not-tls' };
+    const len = buf.readUInt16BE(at + 3);
+    if (len === 0 || len > 16384 + 2048) return { error: 'bad-record' };
+    if (buf.length - at - 5 < len) return HELLO_NEEDS_MORE;
+    hs = Buffer.concat([hs, buf.subarray(at + 5, at + 5 + len)]);
+    at += 5 + len;
+    if (hs.length >= 4) {
+      if (hs[0] !== 1) return { error: 'not-client-hello' };
+      const need = 4 + ((hs[1] << 16) | (hs[2] << 8) | hs[3]);
+      if (need > LIMITS.hello) return { error: 'too-big' };
+      if (hs.length >= need) { hs = hs.subarray(0, need); break; }
+    }
+  }
+  const bad = { error: 'malformed' };
+  let o = 4;
+  const need = (n) => o + n <= hs.length;
+  if (!need(2 + 32 + 1)) return bad;
+  o += 2 + 32;
+  const sid = hs[o]; o += 1 + sid;
+  if (!need(2)) return bad;
+  const cs = hs.readUInt16BE(o); o += 2 + cs;
+  if (!need(1)) return bad;
+  const cm = hs[o]; o += 1 + cm;
+  if (o === hs.length) return { sni: '', hiding: '' };   // no extensions at all
+  if (!need(2)) return bad;
+  const extLen = hs.readUInt16BE(o); o += 2;
+  if (o + extLen !== hs.length) return bad;
+  let sni = null;
+  let hiding = '';
+  while (o < hs.length) {
+    if (!need(4)) return bad;
+    const type = hs.readUInt16BE(o);
+    const len = hs.readUInt16BE(o + 2);
+    o += 4;
+    if (!need(len)) return bad;
+    const data = hs.subarray(o, o + len);
+    o += len;
+    if (HIDING.has(type)) hiding = hiding || HIDING.get(type);
+    if (type !== 0) continue;
+    // server_name: one host_name. Two names, or two such extensions, are read differently by
+    // different servers: not allowed.
+    if (sni !== null) return { error: 'two-server-names' };
+    if (data.length < 2 || data.readUInt16BE(0) !== data.length - 2) return bad;
+    let p = 2;
+    let name = '';
+    let names = 0;
+    while (p < data.length) {
+      if (p + 3 > data.length) return bad;
+      const nt = data[p];
+      const nl = data.readUInt16BE(p + 1);
+      p += 3;
+      if (p + nl > data.length) return bad;
+      if (nt === 0) { names++; name = data.subarray(p, p + nl).toString('latin1'); }
+      p += nl;
+    }
+    if (names !== 1) return { error: 'two-server-names' };
+    sni = name.toLowerCase().replace(/\.$/, '');
+  }
+  return { sni: sni || '', hiding };
+}
+
+// ALERT is a fatal TLS alert, access_denied: the client's library says what it was refused.
+const ALERT = Buffer.from([0x15, 0x03, 0x03, 0x00, 0x02, 0x02, 0x31]);
+
+// --- the proxy -------------------------------------------------------------------------------------
+
+const lookup = (host) => new Promise((resolve, reject) => {
+  dns.lookup(host, { family: 4, all: true }, (e, addrs) => (e ? reject(e) : resolve(addrs.map((a) => a.address))));
+});
+
+function connectTo(addrs, port, ms) {
+  return new Promise((resolve, reject) => {
+    const next = (i, last) => {
+      if (i >= addrs.length) { reject(last || new Error('no address')); return; }
+      const s = net.connect({ host: addrs[i], port });
+      const timer = setTimeout(() => s.destroy(new Error('connect timeout')), ms);
+      const failed = (e) => { clearTimeout(timer); s.destroy(); next(i + 1, e); };
+      s.once('connect', () => {
+        clearTimeout(timer);
+        s.removeListener('error', failed);
+        s.on('error', () => {});   // an error before anyone reads it is not the proxy's end
+        resolve(s);
+      });
+      s.once('error', failed);
+    };
+    next(0, null);
+  });
+}
+
+// makeProxy is the proxy: a net.Server and what it needs to answer. opts replace the defaults:
+// policy, logDir, lookup, now (for tests).
+function makeProxy(opts = {}) {
+  const o = { ...DEFAULTS, lookup, now: () => Math.floor(Date.now() / 1000), signals: true, ...opts };
+  let policy = parsePolicy('');
+  let seen = '';
+  const tunnels = new Set();
+  let pending = 0;
+
+  const writeLog = (file, line) => {
+    const f = `${o.logDir}/${file}`;
+    try {
+      if (fs.statSync(f).size >= LIMITS.logBytes) fs.renameSync(f, `${f}.1`);
+    } catch { /* not there yet */ }
+    try { fs.appendFileSync(f, `${line}\n`, { mode: 0o600 }); } catch { /* a full disk doesn't open the proxy */ }
+  };
+  const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, '+0000');
+  // log: every request, one JSON line; and what isn't allowed, where the owner is asked about it.
+  const log = (host, port, decision, reason, extra = {}) => {
+    writeLog('requests.log', JSON.stringify({ t: stamp(), host, port, decision, reason, ...extra }));
+    if (decision === 'refused' && (reason === 'not-listed' || reason === 'denied')) {
+      writeLog('refused.log', `${stamp()} ${reason === 'denied' ? 'DENIED' : 'CONNECT'} ${host} ${port}`);
+    }
+    // A listed name that resolves to a private address: the owner is asked about the address.
+    if (decision === 'refused' && reason === 'private-address') {
+      for (const a of (extra.addrs || []).slice(0, 4)) writeLog('refused.log', `${stamp()} PRIVATE ${a} ${port} ${host}`);
+    }
+  };
+
+  // reload takes the policy file again when it changed, and ends the tunnels it no longer allows.
+  const reload = () => {
+    let text = '';
+    try { text = fs.readFileSync(o.policy, 'utf8'); } catch { /* none: nothing is allowed */ }
+    if (text !== seen) { seen = text; policy = parsePolicy(text); }
+    recheck();
+  };
+  const recheck = () => {
+    for (const t of tunnels) {
+      if (!decide(policy, t.host, o.now()).allow) {
+        log(t.host, t.port, 'cut', 'policy');
+        t.client.destroy(); t.upstream.destroy();
+      }
+    }
+  };
+
+  const text = (code, what, body) => {
+    const msg = `${body}\n`;
+    return `HTTP/1.1 ${code} ${what}\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(msg)}\r\nConnection: close\r\n\r\n${msg}`;
+  };
+  // reply answers a request that isn't going to be a tunnel, and closes.
+  const reply = (sock, code, what, body = '') => {
+    sock.resume();   // a paused socket would never see the client close
+    sock.setTimeout(2000, () => sock.destroy());
+    sock.end(text(code, what, body));
+  };
+
+  // connect carries one CONNECT, or refuses it. head is what the client sent after its request.
+  async function connect(client, host, port, head, release) {
+    const now = o.now();
+    const d = decide(policy, host, now);
+    if (!d.allow) {
+      log(host, port, 'refused', d.reason);
+      const why = d.reason === 'denied' ? 'the owner has said no'
+        : d.reason === 'no-policy' ? 'the firewall policy is missing, so nothing is allowed'
+          : 'it is not on the allowlist, and the owner is asked';
+      return reply(client, 403, 'Forbidden', `berth: egress refused: ${host} is not allowed (${why}). Don't retry in a loop or go around it: run \`berth-asks\`.`);
+    }
+    if (tunnels.size >= LIMITS.tunnels) {
+      log(host, port, 'refused', 'busy');
+      return reply(client, 503, 'Service Unavailable', 'berth: too many open tunnels');
+    }
+    let addrs;
+    try {
+      addrs = IP_RE.test(host) ? [host] : await o.lookup(host);
+    } catch (e) {
+      log(host, port, 'error', 'resolve', { error: e.code || e.message });
+      return reply(client, 502, 'Bad Gateway', `berth: ${host} did not resolve (${e.code || e.message})`);
+    }
+    // A name that resolves into the org's own network, this host or anywhere private isn't the
+    // internet it was allowed for, unless the owner allowed that address too.
+    const ok = addrs.filter((a) => !reserved(a) || inEntries(policy, a, now) || d.kind === 'any');
+    if (!ok.length) {
+      log(host, port, 'refused', 'private-address', { addrs });
+      return reply(client, 403, 'Forbidden', `berth: egress refused: ${host} resolves to a private address, which is reached only once the owner lists it (the owner is asked). Run \`berth-asks\`.`);
+    }
+    let upstream;
+    try {
+      upstream = await connectTo(ok, port, LIMITS.connect);
+    } catch (e) {
+      log(host, port, 'error', 'connect', { error: e.code || e.message });
+      return reply(client, 502, 'Bad Gateway', `berth: could not connect to ${host}:${port} (${e.code || e.message})`);
+    }
+    if (client.destroyed) { upstream.destroy(); return undefined; }
+    // Until the tunnel is up, an upstream that goes ends the client's request too.
+    const gone = () => client.destroy();
+    upstream.once('close', gone);
+    client.write('HTTP/1.1 200 Connection established\r\n\r\n');
+
+    // A name is carried only for TLS to that name. An address entry's address, and anything while
+    // the firewall is off, goes through as it is.
+    let first = head;
+    if (d.kind === 'name') {
+      const h = await readHello(client, head);
+      if (h.error || !h.sni || h.hiding || h.sni !== host) {
+        const reason = h.error || h.hiding || (!h.sni ? 'no-sni' : 'sni-mismatch');
+        log(host, port, 'refused', reason, h.sni ? { sni: h.sni.slice(0, 253) } : {});
+        // A TLS client is told by an alert, one that sent plain HTTP in the tunnel by a response.
+        client.end(h.http ? text(403, 'Forbidden', `berth: egress refused: ${host} is carried for TLS to ${host} only, not plain HTTP. Use https://${host}/.`)
+          : h.error === 'closed' ? '' : ALERT);
+        upstream.destroy();
+        return undefined;
+      }
+      first = h.bytes;
+    }
+    upstream.removeListener('close', gone);
+    const t = { host, port, client, upstream };
+    tunnels.add(t);
+    release();
+    log(host, port, 'allowed', d.kind);
+    const done = () => { tunnels.delete(t); client.destroy(); upstream.destroy(); };
+    client.once('close', done); upstream.once('close', done);
+    client.setKeepAlive(true, 60000); upstream.setKeepAlive(true, 60000);
+    client.setNoDelay(true); upstream.setNoDelay(true);
+    if (first.length) upstream.write(first);
+    client.pipe(upstream); upstream.pipe(client);
+    return undefined;
+  }
+
+  // readHello reads from the client until it has a whole ClientHello, or can't have one: { sni,
+  // hiding, bytes }, or { error } (http: what came first was plain HTTP).
+  function readHello(client, head) {
+    return new Promise((resolve) => {
+      let buf = head;
+      let settled = false;
+      const finish = (r) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        client.removeListener('data', onData); client.removeListener('close', onClose); client.removeListener('error', onClose);
+        client.pause();
+        resolve(r);
+      };
+      const check = () => {
+        if (!buf.length) return;
+        // The first byte says what the client speaks.
+        if (buf[0] !== 0x16) { finish({ error: 'not-tls', http: /^[A-Z]{3,10} /.test(buf.subarray(0, 12).toString('latin1')) }); return; }
+        const h = parseClientHello(buf);
+        if (h === HELLO_NEEDS_MORE) { if (buf.length > LIMITS.hello) finish({ error: 'too-big' }); return; }
+        finish(h.error ? { error: h.error } : { ...h, bytes: buf });
+      };
+      const onData = (d) => { buf = Buffer.concat([buf, d]); check(); };
+      const onClose = () => finish({ error: 'closed' });
+      const timer = setTimeout(() => finish({ error: buf.length ? 'slow-hello' : 'silent' }), LIMITS.handshake);
+      client.on('data', onData); client.once('close', onClose); client.once('error', onClose);
+      client.resume();
+      check();
+    });
+  }
+
+  const server = net.createServer((client) => {
+    if (pending >= LIMITS.pending) { client.destroy(); return; }
+    pending++;
+    let head = Buffer.alloc(0);
+    let released = false;
+    const release = () => { if (!released) { released = true; pending--; } };
+    client.on('error', () => {});
+    client.once('close', release);
+    client.setTimeout(LIMITS.handshake, () => client.destroy());
+    const onData = (d) => {
+      head = Buffer.concat([head, d]);
+      const end = head.indexOf('\r\n\r\n');
+      if (end < 0) {
+        if (head.length > LIMITS.head) {
+          client.removeListener('data', onData);
+          log('?', 0, 'refused', 'bad-request');
+          reply(client, 431, 'Request Header Fields Too Large', 'berth: request too large');
+        }
+        return;
+      }
+      client.removeListener('data', onData);
+      client.pause();
+      const rest = head.subarray(end + 4);
+      const line = head.subarray(0, end).toString('latin1').split('\r\n')[0];
+      if (/^GET \/healthz HTTP\/1\.[01]$/.test(line)) { reply(client, 200, 'OK', `ok ${policy.gen}`); return; }
+      if (!line.startsWith('CONNECT ')) {
+        // Plain HTTP isn't carried, and whoever sent it is told so.
+        const target = /^[A-Z]+ ([ -~]{1,200}?) HTTP\//.exec(line);
+        log('?', 0, 'refused', 'not-connect', target ? { target: target[1] } : {});
+        reply(client, 405, 'Method Not Allowed', 'berth: this proxy carries HTTPS only (CONNECT). Use an https:// address: plain http has no route out of this container.');
+        return;
+      }
+      const m = /^CONNECT ([A-Za-z0-9._-]{1,253}):([0-9]{1,5}) HTTP\/1\.[01]$/.exec(line);
+      const host = m ? m[1].toLowerCase().replace(/\.$/, '') : '';
+      const port = m ? Number(m[2]) : 0;
+      if (!m || port < 1 || port > 65535 || !(IP_RE.test(host) || (NAME_RE.test(host) && !/^[0-9.]+$/.test(host)))) {
+        log('?', 0, 'refused', 'bad-target');
+        reply(client, 400, 'Bad Request', 'berth: a CONNECT is to a host name or an IPv4 address and a port');
+        return;
+      }
+      client.setTimeout(0);
+      connect(client, host, port, rest, release).catch((e) => {
+        log(host, port, 'error', 'internal', { error: String(e.message || e).slice(0, 200) });
+        client.destroy();
+      });
+    };
+    client.on('data', onData);
+  });
+
+  return {
+    server,
+    reload,
+    get policy() { return policy; },
+    tunnels,
+    start() {
+      fs.mkdirSync(o.logDir, { recursive: true, mode: 0o700 });
+      reload();
+      const timer = setInterval(reload, LIMITS.poll);
+      timer.unref();
+      if (o.signals) process.on('SIGHUP', reload);
+      const [host, port] = o.listen.split(':');
+      return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen({ host, port: Number(port) }, () => resolve(server.address()));
+      });
+    },
+  };
+}
+
+module.exports = { parsePolicy, decide, parseClientHello, makeProxy, reserved, HELLO_NEEDS_MORE, LIMITS };   // for berth's tests
+
+if (require.main === module) {
+  const proxy = makeProxy({
+    policy: process.env.BERTH_EGRESS_POLICY || DEFAULTS.policy,
+    logDir: process.env.BERTH_EGRESS_LOG || DEFAULTS.logDir,
+    listen: process.env.BERTH_EGRESS_LISTEN || DEFAULTS.listen,
+  });
+  proxy.start().then((a) => {
+    process.stderr.write(`berth-egress-proxy: listening on ${a.address}:${a.port}\n`);
+  }, (e) => {
+    process.stderr.write(`berth-egress-proxy: ${e.message}\n`);
+    process.exit(1);
+  });
+  process.on('SIGTERM', () => process.exit(0));
+}

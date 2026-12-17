@@ -17,10 +17,11 @@ const asksDriver = `
 const fs = require('fs'), path = require('path');
 const asks = require(process.argv[1]);
 const dir = process.argv[2], at = (f) => path.join(dir, f);
-const paths = { asks: at('asks.jsonl'), log: at('dns-refused.log'), effective: at('effective'), resolv: at('resolv'),
+const paths = { asks: at('asks.jsonl'), log: at('dns-refused.log'), egress: at('egress-refused.log'), effective: at('effective'), resolv: at('resolv'),
   deny: at('deny'), once: at('once'), requests: at('requests'), org: at('org'), told: dir };
 const step = JSON.parse(fs.readFileSync(0, 'utf8'));
-const fw = { refused: () => step.addresses || [], allowed: () => (ip) => (step.allowed || []).includes(ip) };
+const fw = { refused: () => step.addresses || [], allowed: () => (ip) => (step.allowed || []).includes(ip),
+  listed: () => (ip) => (step.listed || []).includes(ip) };
 if (step.op === 'pass') {
   const state = asks.load(paths.asks), taken = state.taken || [];
   for (const t of step.passes) {
@@ -42,10 +43,11 @@ if (step.op === 'pass') {
 `
 
 type askRecord struct {
-	Entry string `json:"entry"`
-	Kind  string `json:"kind"`
-	Ports []int  `json:"ports"`
-	Count int    `json:"count"`
+	Entry string   `json:"entry"`
+	Kind  string   `json:"kind"`
+	Ports []int    `json:"ports"`
+	Via   []string `json:"via"`
+	Count int      `json:"count"`
 }
 
 type asksOut struct {
@@ -230,5 +232,98 @@ func TestAsksTell(t *testing.T) {
 		if id != ops.AskID(entries[i]) {
 			t.Errorf("%s: %s, berth says %s", entries[i], id, ops.AskID(entries[i]))
 		}
+	}
+}
+
+func connectLines(lines ...string) string {
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString("2026-12-16T14:00:00+0000 " + l + "\n")
+	}
+	return b.String()
+}
+
+// TestAsksRecordProxy: a CONNECT the egress proxy refused is an ask like a refused lookup: the host
+// and how often, only a plain name or address, nothing already allowed, and what was denied too.
+func TestAsksRecordProxy(t *testing.T) {
+	state := t.TempDir()
+	res := driveAsks(t, state, map[string]any{"op": "pass", "allowed": []string{"198.51.100.1"}, "passes": []any{
+		map[string]any{"now": 100, "files": map[string]string{"effective": inForce + "proxy up\n", "resolv": "nameserver 127.0.0.11\nsearch corp.example\n",
+			"egress-refused.log": connectLines("CONNECT files.example.com 443", "CONNECT api.corp.example 443", "CONNECT Files.Example.Com 8443", "DENIED no.example.com 443",
+				"CONNECT 203.0.113.7 443", "CONNECT 198.51.100.1 443", "CONNECT 127.0.0.1 80",
+				// Already allowed, and not hosts to ask about.
+				"CONNECT pypi.org 443", "CONNECT api.allowed.example 443", "CONNECT localhost 443", "CONNECT intranet 443",
+				"CONNECT bad..name.example 443", "CONNECT $(id).example 443", "GET files.example.net 443", "CONNECT")}},
+		map[string]any{"now": 102, "append": map[string]string{"egress-refused.log": connectLines("CONNECT files.example.com 443")}},
+	}})
+	// A CONNECT host is what the program asked for: a search domain never expanded it.
+	if got := entries(res.Records); got != "files.example.com api.corp.example no.example.com 203.0.113.7" {
+		t.Errorf("records: %s", got)
+	}
+	if r := res.Records[0]; r.Count != 2 || r.Kind != "name" {
+		t.Errorf("one host, one record: %+v", r)
+	}
+	if r := res.Records[3]; r.Kind != "address" || len(r.Ports) != 1 || r.Ports[0] != 443 {
+		t.Errorf("the address: %+v", r)
+	}
+
+	// Allowed since: forgotten. While narrowed or off nothing is taken. The log rotated: nothing lost.
+	res = driveAsks(t, state, map[string]any{"op": "pass", "passes": []any{
+		map[string]any{"now": 200, "files": map[string]string{"effective": inForce + "name example.com\n"},
+			"append": map[string]string{"egress-refused.log": connectLines("CONNECT before.example.net 443")},
+			"rotate": []string{"egress-refused.log"}, "after": map[string]string{"egress-refused.log": connectLines("CONNECT after.example.net 443")}},
+	}})
+	// example.com is allowed now: what was refused under it is gone.
+	if got := entries(res.Records); got != "api.corp.example 203.0.113.7 before.example.net after.example.net" {
+		t.Errorf("after an allow and a rotation: %s", got)
+	}
+	for _, mode := range []string{"narrowed", "off"} {
+		res = driveAsks(t, state, map[string]any{"op": "pass", "passes": []any{
+			map[string]any{"now": 300, "files": map[string]string{"effective": "mode " + mode + "\n"},
+				"append": map[string]string{"egress-refused.log": connectLines("CONNECT " + mode + ".example.net 443")}},
+		}})
+		if strings.Contains(entries(res.Records), mode+".example.net") {
+			t.Errorf("%s: %s", mode, entries(res.Records))
+		}
+	}
+}
+
+// TestAsksProxyDown: berth-asks says when the egress proxy isn't running.
+func TestAsksProxyDown(t *testing.T) {
+	state := t.TempDir()
+	driveAsks(t, state, map[string]any{"op": "pass", "passes": []any{
+		map[string]any{"now": 1000, "files": map[string]string{"effective": "mode on\nproxy down\n", "org": "acme\n"}},
+	}})
+	res := driveAsks(t, state, map[string]any{"op": "list", "now": 1001})
+	if !strings.Contains(res.Said[0], "egress proxy is not running") {
+		t.Errorf("list: %q", res.Said[0])
+	}
+}
+
+// TestAsksRecordPrivate: a listed name the egress proxy refused because it resolves to a private
+// address is an ask for that address, naming the listed host; dnsmasq has the address in its set
+// already, so only the owner listing the address itself (allowed-direct) answers it.
+func TestAsksRecordPrivate(t *testing.T) {
+	state := t.TempDir()
+	res := driveAsks(t, state, map[string]any{"op": "pass", "allowed": []string{"10.20.0.5", "10.20.0.7"}, "listed": []string{"10.20.0.7"}, "passes": []any{
+		map[string]any{"now": 100, "files": map[string]string{"effective": inForce + "name registry.corp.example\nproxy up\n", "org": "acme\n",
+			"egress-refused.log": connectLines("PRIVATE 10.20.0.5 443 registry.corp.example", "PRIVATE 10.20.0.6 443 $(id).example",
+				"PRIVATE 10.20.0.7 443 listed.corp.example", "PRIVATE 127.0.0.1 443 registry.corp.example", "PRIVATE registry.corp.example 443 x.example")}},
+	}})
+	if got := entries(res.Records); got != "10.20.0.5" {
+		t.Fatalf("records: %s", got)
+	}
+	if r := res.Records[0]; r.Kind != "address" || len(r.Ports) != 1 || r.Ports[0] != 443 || len(r.Via) != 1 || r.Via[0] != "registry.corp.example" {
+		t.Errorf("the address: %+v", r)
+	}
+	list := driveAsks(t, state, map[string]any{"op": "list", "now": 101})
+	if !strings.Contains(list.Said[0], "10.20.0.5:443 (what registry.corp.example resolves to)") {
+		t.Errorf("list: %q", list.Said[0])
+	}
+	res = driveAsks(t, state, map[string]any{"op": "pass", "allowed": []string{"10.20.0.5"}, "listed": []string{"10.20.0.5"}, "passes": []any{
+		map[string]any{"now": 200},
+	}})
+	if got := entries(res.Records); got != "" {
+		t.Errorf("listed since, still recorded: %s", got)
 	}
 }

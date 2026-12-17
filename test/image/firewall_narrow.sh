@@ -12,8 +12,10 @@ refused() { local h; for h in "$@"; do [ "$(dns "$h")" = REFUSED ] || fail "$ste
 reaches() { n curl -s -o /dev/null --max-time 8 "$@"; }
 open() { local u; for u in "$@"; do reaches "$u" || fail "$step: $u isn't reachable"; done; }
 shut() { local u; for u in "$@"; do ! reaches "$u" || fail "$step: $u is reachable"; done; }
-# by_address <name> <ip>: whether the address itself answers, without asking DNS.
-by_address() { reaches --resolve "$1:80:$2" "http://$1/"; }
+# by_address <name> <ip>: whether the address itself answers, without asking DNS. As the egress
+# proxy's user, the one the rules let reach a name's addresses (a session goes through the proxy,
+# which is tested with `proxy_*` below), and not through the proxy.
+by_address() { setpriv --reuid=berth-proxy --regid=berth-proxy --clear-groups curl --noproxy '*' -s -o /dev/null --max-time 8 --resolve "$1:443:$2" "https://$1/"; }
 fw() { init-firewall.sh "$@" >/tmp/out 2>/tmp/err || fail "$step: init-firewall.sh $*: exit $?: $(cat /tmp/err)"; }
 status_is() { grep -qxE "$1" /run/firewall.status || fail "$step: status is '$(cat /run/firewall.status)', not '$1'"; }
 list() { printf '%s\n' 'mode on' "$@" > /config/firewall.txt; }   # list <entry>...
@@ -64,7 +66,7 @@ list example.com iana.org "$PEER_A" "$PEER_B"
 fw apply
 status_is 'on [0-9]+'
 for _ in $(seq 1 30); do [ ! -s /tmp/inbound ] || break; sleep 1; done
-open http://example.com http://iana.org http://github.com http://registry.npmjs.org "http://$PEER_A:8001" "http://$PEER_B:8001"
+open https://example.com https://iana.org https://github.com https://registry.npmjs.org "http://$PEER_A:8001" "http://$PEER_B:8001"
 iana=$(n dig +short +time=3 +tries=2 A iana.org | grep -m1 -E '^[0-9.]+$')
 github=$(n dig +short +time=3 +tries=2 A github.com | grep -m1 -E '^[0-9.]+$')
 anthropic=$(n dig +short +time=3 +tries=2 A api.anthropic.com | grep -m1 -E '^[0-9.]+$')
@@ -81,9 +83,9 @@ grep -q 'NARROWED' /tmp/out || fail "$step: $(cat /tmp/out)"
 cut_off a
 alive b
 shut "http://$PEER_A:8001"
-open "http://$PEER_B:8001" http://example.com
+open "http://$PEER_B:8001" https://example.com
 refused iana.org github.com registry.npmjs.org api.github.com api.anthropic.com "berth-unlisted-$RANDOM.example.org"
-shut http://api.anthropic.com
+shut https://api.anthropic.com
 ! by_address iana.org "$iana" || fail "$step: an allowlisted address outside the list answers"
 ! by_address github.com "$github" || fail "$step: GitHub answers by address"
 ! by_address api.anthropic.com "$anthropic" || fail "$step: the model provider answers by address without @provider"
@@ -101,7 +103,7 @@ status_is 'on [0-9]+ narrowed'
 alive b
 shut "http://$PEER_A:8001"
 refused iana.org github.com
-open http://example.com
+open https://example.com
 
 step="after a restart of the container"
 iptables -F CLAUDE-EGRESS; ipset destroy; kill "$(cat /run/dnsmasq.pid)"; sleep 0.5
@@ -109,7 +111,7 @@ fw apply
 status_is 'on [0-9]+ narrowed'
 shut "http://$PEER_A:8001"
 refused iana.org github.com
-open http://example.com "http://$PEER_B:8001"
+open https://example.com "http://$PEER_B:8001"
 
 step="a list with an entry that can't be used"
 before=$(cat /var/lib/berth-firewall/narrow)
@@ -127,7 +129,7 @@ status_is 'on [0-9]+ narrowed'
 cut_off b2
 shut "http://$PEER_B:8001" "http://$PEER_A:8001"
 refused example.com iana.org
-open http://deb.debian.org
+open https://deb.debian.org
 
 step="narrowed while DNS is down"
 upstream=$(awk '/^nameserver/ {print $2; exit}' /run/resolv.conf.upstream)
@@ -140,25 +142,25 @@ open "http://$PEER_B:8001"
 iptables -D OUTPUT -d "$upstream" -j DROP
 fw apply
 status_is 'on [0-9]+ narrowed'
-open http://example.com
+open https://example.com
 refused api.anthropic.com
 
 step="the model provider, named"
 list example.com
 fw narrow example.com @provider
 status_is 'on [0-9]+ narrowed'
-open http://example.com http://api.anthropic.com
+open https://example.com https://api.anthropic.com
 by_address api.anthropic.com "$anthropic" || fail "$step: the model provider doesn't answer by address"
 refused iana.org github.com
 
 step="the provider the list was set with"
 printf 'mode on\nprovider openrouter\n' > /config/firewall.txt
 fw narrow example.com @provider
-open http://openrouter.ai
+open https://openrouter.ai
 refused api.anthropic.com
 list example.com
 fw apply
-open http://openrouter.ai
+open https://openrouter.ai
 refused api.anthropic.com
 
 step="a list that can't be read"
@@ -196,7 +198,7 @@ fw unnarrow
 status_is 'on [0-9]+'
 [ ! -e /var/lib/berth-firewall/narrow ] || fail "$step: the list is still there"
 ! ipset list allowed-narrow >/dev/null 2>&1 || fail "$step: the narrow set is still there"
-open http://example.com http://iana.org http://github.com "http://$PEER_A:8001" "http://$PEER_B:8001" http://api.anthropic.com
+open https://example.com https://iana.org https://github.com "http://$PEER_A:8001" "http://$PEER_B:8001" https://api.anthropic.com
 refused "berth-unlisted-$RANDOM.example.org"
 inbound
 
@@ -207,7 +209,7 @@ keep c "$PEER_A"
 fw narrow "$PEER_B"
 status_is 'on [0-9]+ narrowed'   # addresses alone: no name to ask DNS under, and no DNS failure
 cut_off c
-shut "http://$PEER_A:8001" http://example.com
+shut "http://$PEER_A:8001" https://example.com
 open "http://$PEER_B:8001"
 fw unnarrow
 status_is 'off'

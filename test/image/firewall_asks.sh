@@ -57,7 +57,7 @@ grep -qx 'addresses recorded' /run/berth-firewall.effective || fail "addresses a
 node /usr/local/bin/berth-asks record >/tmp/recorder 2>&1 &
 recorder=$!
 [ "$(dns iana.org)" = REFUSED ] || fail "iana.org isn't refused"
-shut http://iana.org "http://$PEER:8001"
+shut https://iana.org "http://$PEER:8001"
 recorded iana.org
 recorded "$PEER"
 grep -F "\"entry\":\"$PEER\"" "$asks" | grep -q '"ports":\[8001\]' || fail "the port: $(cat "$asks")"
@@ -71,14 +71,14 @@ grep -q 'iana.org refused, owner asked' <<<"$said" || fail "the hook: $said"
 step="denied"
 echo iana.org > /config/firewall.deny; chmod 644 /config/firewall.deny
 fw apply
-shut http://iana.org
+shut https://iana.org
 grep -q "iana.org .*the owner said no" <<<"$(n berth-asks)" || fail "berth-asks: $(n berth-asks)"
 rm /config/firewall.deny
 
 step="allowed once"
 once 3600 iana.org "$PEER"
 fw apply
-open http://iana.org "http://$PEER:8001" http://example.com
+open https://iana.org "http://$PEER:8001" https://example.com
 forgotten iana.org
 forgotten "$PEER"
 ipset list allowed-once-dns | grep -qE '^[0-9]' || fail "the once name's addresses aren't kept apart"
@@ -93,9 +93,9 @@ fw apply
 sleep 4
 fw apply
 cut_off held
-shut http://iana.org "http://$PEER:8001"
+shut https://iana.org "http://$PEER:8001"
 [ "$(dns iana.org)" = REFUSED ] || fail "iana.org still resolves"
-open http://example.com http://github.com
+open https://example.com https://github.com
 recorded iana.org
 recorded "$PEER"
 
@@ -105,7 +105,7 @@ once 3600 "mode off"
 fw apply
 grep -qx off /run/firewall.status || fail "status: $(cat /run/firewall.status)"
 keep free
-open http://iana.org
+open https://iana.org
 step="off once, expired"
 once 3 "mode off"
 fw apply
@@ -113,19 +113,19 @@ sleep 4
 fw apply
 grep -qE '^on [0-9]+$' /run/firewall.status || fail "status: $(cat /run/firewall.status)"
 cut_off free
-shut "http://$PEER:8001" http://iana.org
-open http://example.com
+shut "http://$PEER:8001" https://iana.org
+open https://example.com
 
 step="a line that can't be used"
 printf '9999999999 web-*.example.com\nsoon iana.org\n9999999999 a b\n' > /config/firewall.once
 fw apply
-shut http://iana.org
+shut https://iana.org
 
 step="narrowed"
 : > /config/firewall.once
 once 3600 iana.org
 fw narrow example.com
-shut http://iana.org   # a narrow list stands in for what was allowed once too
+shut https://iana.org   # a narrow list stands in for what was allowed once too
 [ "$(dns unlisted.example.org)" = REFUSED ] || fail "unlisted.example.org isn't refused"
 unrecorded unlisted.example.org
 fw unnarrow
@@ -134,6 +134,6 @@ step="the recorder stopped"
 kill "$recorder"
 rm /config/firewall.once
 fw apply
-shut http://iana.org "http://$PEER:8001"
+shut https://iana.org "http://$PEER:8001"
 
 echo "ok: refusals are recorded and stay blocked, once is allowed until it expires, a narrowed org records nothing"

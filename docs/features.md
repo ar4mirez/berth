@@ -54,6 +54,8 @@ berth fw test acme example.com
 berth fw asks acme                        # what was refused, waiting for your answer
 ```
 
+Names are reached through an [egress proxy](guides/firewall.md#the-egress-proxy) in the container, which decides by name, checks the TLS server name and fails closed: a program that ignores `HTTPS_PROXY` has no route.
+
 A blocked host is recorded and [you are asked](guides/firewall.md#asks): answer once, always or deny. Widening is the owner's alone; agents and tokens without the `admin` scope may only ask.
 
 ## The repo allowlist

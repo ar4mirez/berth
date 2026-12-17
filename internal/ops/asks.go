@@ -193,14 +193,15 @@ var (
 // record is one line of the recorder's file: its first says when it last looked, the rest are
 // refused hosts.
 type record struct {
-	Recorder int    `json:"recorder"`
-	Updated  int64  `json:"updated"`
-	Dropped  int    `json:"dropped"`
-	Entry    string `json:"entry"`
-	Ports    []int  `json:"ports"`
-	Count    int    `json:"count"`
-	First    int64  `json:"first"`
-	Last     int64  `json:"last"`
+	Recorder int      `json:"recorder"`
+	Updated  int64    `json:"updated"`
+	Dropped  int      `json:"dropped"`
+	Entry    string   `json:"entry"`
+	Ports    []int    `json:"ports"`
+	Via      []string `json:"via"`
+	Count    int      `json:"count"`
+	First    int64    `json:"first"`
+	Last     int64    `json:"last"`
 }
 
 // asksScript prints the recorder's file, or "absent" when the image has no recorder, then the
@@ -277,6 +278,7 @@ func AsksOf(ctx context.Context, s System, org string, all, running bool) Asks {
 	}
 
 	asks := map[string]*Ask{}
+	via := map[string][]string{} // an address: the listed names the egress proxy refused it for
 	var order []string
 	add := func(entry, source string, count int, first, last int64, ports []int) {
 		if denied[entry] || Listed(conf, entry) {
@@ -313,11 +315,21 @@ func AsksOf(ctx context.Context, s System, org string, all, running bool) Asks {
 	requested := len(order)
 	for _, r := range records {
 		add(r.Entry, "refused", r.Count, r.First, r.Last, r.Ports)
+		if a := asks[r.Entry]; a != nil && a.Kind == "address" {
+			for _, v := range r.Via {
+				if len(v) <= 253 && askName.MatchString(v) && !allDigits.MatchString(v) && !slices.Contains(via[r.Entry], v) && len(via[r.Entry]) < 8 {
+					via[r.Entry] = append(via[r.Entry], v)
+				}
+			}
+		}
 	}
 	sort.SliceStable(order[requested:], func(i, j int) bool { return asks[order[requested+i]].Last > asks[order[requested+j]].Last })
 	for _, e := range order {
 		a := asks[e]
 		a.Flags = askFlags(a.Entry, a.Kind)
+		if len(via[e]) > 0 {
+			a.Flags = append(a.Flags, AskFlag{"via", "what " + strings.Join(via[e], ", ") + " resolves to: the egress proxy reaches a listed name at a private address only once that address is listed too"})
+		}
 		if why := NotAskable(a.Entry); why != "" {
 			a.Flags = append(a.Flags, AskFlag{"owner-only", why + ": it can't be allowed once or always, only denied; to allow it, the owner adds it with " +
 				Tool + " fw " + org + " allow " + a.Entry})
