@@ -407,7 +407,7 @@ jobs:
             echo "the build passed with a wrong ttyd checksum" >&2; exit 1
           fi
           grep -q 'FAILED' /tmp/tamper.log && echo "ok: a wrong checksum fails the build"
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - name: package mirror - an org installs with no registry allowed, and its lockfiles don't change
