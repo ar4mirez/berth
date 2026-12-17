@@ -228,7 +228,7 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
       if (IP_RE.test(host || '')) {
         if (askedAddress(host) && !allowed(host)) note(state, taken, host, 'address', Number(port) || 0, now);
       } else {
-        const name = askedName(host || '', search);
+        const name = askedName(host || '');
         if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
       }
     }

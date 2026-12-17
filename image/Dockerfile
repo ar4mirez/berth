@@ -111,7 +111,7 @@ COPY berth-tools /usr/local/bin/
 # recorder as root; a session runs it to see the state, and its Claude hook says what was refused.
 COPY berth-asks /usr/local/bin/
 # berth-egress-proxy: the way out for a session (docs/guides/firewall.md#the-egress-proxy). init-firewall.sh
-# starts it as berth-proxy, and the rules let only that user and root reach what a name resolves to.
+# starts it as berth-proxy, and the rules let only that user reach what a name resolves to (root: GitHub's SSH and HTTPS).
 COPY berth-egress-proxy /usr/local/bin/
 RUN chmod 755 /usr/local/bin/git-ssh-guard /usr/local/bin/git-remote-berth /usr/local/bin/git-transport /usr/local/bin/berth-secret-drop /usr/local/bin/berth-proc /usr/local/bin/berth-tools /usr/local/bin/berth-asks /usr/local/bin/berth-egress-proxy \
     && chmod 644 /usr/local/lib/claude-env/* \

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Inside a container of berth's image (NET_ADMIN, NET_RAW, a writable /config) on a user-defined
 # network like an org's: what a session reaches by name goes through the egress proxy, and only
-# through it. The proxy's own checks (SNI, ECH, reserved addresses, expiry) are test/image/egress_proxy.test.js.
+# through it, and root reaches only GitHub's SSH and HTTPS. The proxy's other checks (reserved
+# addresses, expiry) are test/image/egress_proxy.test.js.
 #   PEER_IP  another container on the same network, with a listener on port 8000
 set -euo pipefail
 fail() { echo "FAIL ($step): $*" >&2; exit 1; }
@@ -74,9 +75,82 @@ n node /tmp/sni.js example.com example.com | grep -qx connected || fail "the rig
 out=$(n node /tmp/sni.js example.com www.iana.org || true)
 ! grep -qx connected <<<"$out" || fail "a different server name got through: $out"
 
-step="git, npm and go through the proxy"
+step="Encrypted Client Hello is refused, even with the server name asked for"
+# A real ClientHello for the name (Node's own), with an encrypted_client_hello extension (0xfe0d,
+# RFC 9849) added: the proxy has to end it with an alert, before the upstream hears anything.
+cat > /tmp/ech.js <<'JS'
+const net = require('net'), tls = require('tls');
+const [host, ech] = process.argv.slice(2);
+function helloOf(servername) {
+  return new Promise((resolve) => {
+    const srv = net.createServer((s) => { s.once('data', (d) => { resolve(d); s.destroy(); srv.close(); }); })
+      .listen(0, '127.0.0.1', () => tls.connect({ port: srv.address().port, host: '127.0.0.1', servername }).on('error', () => {}));
+  });
+}
+function withExtension(rec, type, data) {
+  const ext = Buffer.alloc(4 + data.length);
+  ext.writeUInt16BE(type, 0); ext.writeUInt16BE(data.length, 2); data.copy(ext, 4);
+  const hs = Buffer.concat([rec.subarray(5), ext]);
+  let o = 4 + 2 + 32; o += 1 + hs[o]; o += 2 + hs.readUInt16BE(o); o += 1 + hs[o];
+  hs.writeUInt16BE(hs.readUInt16BE(o) + ext.length, o);
+  hs.writeUIntBE(hs.length - 4, 1, 3);
+  const out = Buffer.concat([Buffer.from([0x16, 3, 1, 0, 0]), hs]);
+  out.writeUInt16BE(hs.length, 3);
+  return out;
+}
+helloOf(host).then((hello) => {
+  if (ech === 'ech') hello = withExtension(hello, 0xfe0d, Buffer.from([0, 0, 1, 0, 1, 0x42, 0, 0, 0, 0]));
+  const s = net.connect(3128, '127.0.0.1', () => s.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\n\r\n`));
+  let buf = Buffer.alloc(0), sent = false;
+  s.on('data', (d) => {
+    buf = Buffer.concat([buf, d]);
+    if (!sent) {
+      const end = buf.indexOf('\r\n\r\n');
+      if (end < 0) return;
+      if (!buf.toString('latin1', 0, 12).startsWith('HTTP/1.1 200')) { console.log('refused'); process.exit(2); }
+      buf = buf.subarray(end + 4); sent = true; s.write(hello);
+    }
+    if (buf.length) { console.log(buf[0] === 0x15 ? 'alert' : buf[0] === 0x16 ? 'server-hello' : 'other'); process.exit(0); }
+  });
+  s.on('close', () => { console.log(buf.length ? 'other' : 'closed'); process.exit(0); });
+});
+setTimeout(() => { console.log('timeout'); process.exit(3); }, 10000);
+JS
+[ "$(n node /tmp/ech.js example.com plain)" = server-hello ] || fail "the same ClientHello without ECH doesn't get an answer from example.com"
+out=$(n node /tmp/ech.js example.com ech || true)
+[ "$out" = alert ] || fail "a ClientHello with ECH: $out"
+tail -n 20 /var/log/berth-egress/requests.log | grep -F '"host":"example.com"' | tail -n 1 | grep -qF '"reason":"ech"' \
+  || fail "the requests log doesn't say ech: $(tail -n 3 /var/log/berth-egress/requests.log)"
+
+step="root reaches GitHub over SSH and HTTPS, and nothing else"
+gh_ip=$(dig +short +time=3 +tries=2 A github.com | grep -m1 -E '^[0-9.]+$')
+ex_ip=$(dig +short +time=3 +tries=2 A example.com | grep -m1 -E '^[0-9.]+$')
+[ -n "$gh_ip" ] && [ -n "$ex_ip" ] || fail "github.com ($gh_ip) or example.com ($ex_ip) doesn't resolve"
+timeout 8 bash -c "exec 3<>/dev/tcp/$gh_ip/22" || fail "root can't reach GitHub's SSH ($gh_ip:22)"
+curl --noproxy '*' -fsS -o /dev/null --max-time 10 https://api.github.com/meta || fail "root can't reach GitHub over HTTPS"
+! timeout 6 bash -c "exec 3<>/dev/tcp/$ex_ip/443" 2>/dev/null || fail "root reaches a listed name that isn't GitHub's ($ex_ip:443)"
+! timeout 6 bash -c "exec 3<>/dev/tcp/$gh_ip/80" 2>/dev/null || fail "root reaches another port of GitHub's ($gh_ip:80)"
+[ -s /run/berth-github.ranges ] || fail "GitHub's ranges weren't fetched (through the proxy)"
+
+step="git, npm, Claude Code, pip and go through the proxy"
 n git ls-remote https://github.com/octocat/Hello-World HEAD | grep -q . || fail "git over https"
 n npm view ms version --fetch-retries=0 >/dev/null || fail "npm"
+# The model provider: with a key that isn't one, the API itself answers that it isn't, through the
+# proxy (the request log has the tunnel allowed), not the firewall or the proxy.
+n mkdir -p /tmp/chome/.claude
+out=$(n env -u CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY=sk-ant-api03-berth-ci-not-a-key HOME=/tmp/chome CLAUDE_CONFIG_DIR=/tmp/chome/.claude \
+  timeout 90 claude -p 'say ok' 2>&1 || true)
+grep -qiE 'invalid (x-)?api.key|authentication_error|401' <<<"$out" || fail "Claude Code: $out"
+grep -F '"host":"api.anthropic.com"' /var/log/berth-egress/requests.log | grep -qF '"decision":"allowed"' \
+  || fail "Claude Code didn't reach api.anthropic.com through the proxy: $(tail -n 5 /var/log/berth-egress/requests.log)"
+if [ -z "${BERTH_SKIP_TOOLCHAINS:-}" ]; then
+  printf 'mode on\nexample.com\n@python\n@mise\n' > /config/firewall.txt
+  fw apply
+  n bash -c 'set -e; export HOME=/tmp/home; mkdir -p $HOME
+    mise exec uv@latest -- uv venv -q --python 3.12 /tmp/pyv
+    mise exec uv@latest -- uv pip install -q --python /tmp/pyv/bin/python six==1.17.0
+    /tmp/pyv/bin/python -c "import six; assert six.__version__ == \"1.17.0\""' || fail "pip (uv) from PyPI"
+fi
 printf 'mode on\nexample.com\n@go\n' > /config/firewall.txt
 fw apply
 if [ -z "${BERTH_SKIP_TOOLCHAINS:-}" ]; then
@@ -97,16 +171,22 @@ kill -KILL "$(cat /run/berth-egress.pid)"
 sleep 0.5
 ! n curl -s -o /dev/null --max-time 5 https://example.com || fail "a dead proxy let a request through"
 ! n curl -s -o /dev/null --max-time 5 --noproxy '*' https://example.com || fail "a dead proxy opened a way around it"
-# Something else holding the port isn't the proxy: it can't pass for it, and the status says so.
-n node -e 'require("http").createServer((q, s) => s.end("ok 1")).listen(3128, "127.0.0.1")' </dev/null >/dev/null 2>&1 &
+# Something else holding the port isn't the proxy: it can't pass for it, even answering with the
+# policy's own generation (the policy is world-readable), and the status and berth-asks say so.
+n node -e 'const g = require("fs").readFileSync("/run/berth-egress.policy", "utf8").split("\n")[0].split(" ").pop();
+  require("http").createServer((q, s) => s.end("ok " + g)).listen(3128, "127.0.0.1")' </dev/null >/dev/null 2>&1 &
 squatter=$!
 sleep 1
+[ "$(curl --noproxy '*' -fsS --max-time 3 "$proxy/healthz")" = "ok $(head -n 1 /run/berth-egress.policy | awk '{print $NF}')" ] \
+  || fail "the squatter doesn't answer as the proxy would"
 init-firewall.sh proxy >/dev/null 2>&1 || true
 status_is '.*egress proxy down.*'
+grep -qx 'proxy down' /run/berth-firewall.effective || fail "berth-asks isn't told: $(cat /run/berth-firewall.effective)"
 kill "$squatter"; wait "$squatter" 2>/dev/null || true
 sleep 1
 fw proxy
 status_is 'on [0-9]+'
+grep -qx 'proxy up' /run/berth-firewall.effective || fail "berth-asks isn't told it is back: $(cat /run/berth-firewall.effective)"
 n curl -fsS -o /dev/null --max-time 15 https://example.com || fail "after the proxy came back"
 # The watchdog: killed, it is started again, and what ran is root's to start, not the session's.
 kill -KILL "$(cat /run/berth-egress.pid)"

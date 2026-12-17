@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // berth-egress-proxy: the one way out of an org's container for what runs as `node`
 // (docs/guides/firewall.md#the-egress-proxy). It is an HTTP CONNECT proxy on 127.0.0.1, started by
-// init-firewall.sh as its own user (berth-proxy), and iptables lets only that user (and root, for
-// the git guard's SSH) reach the addresses the allowlist resolves to. A session is given
+// init-firewall.sh as its own user (berth-proxy), and iptables lets only that user (and root, only GitHub's SSH and
+// HTTPS, for the git guard) reach the addresses the allowlist resolves to. A session is given
 // HTTPS_PROXY; a program that ignores it has no route.
 //
 // There is no interception: the proxy never decrypts anything, so it never sees a token. For a

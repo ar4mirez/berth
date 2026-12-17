@@ -246,21 +246,22 @@ func connectLines(lines ...string) string {
 func TestAsksRecordProxy(t *testing.T) {
 	state := t.TempDir()
 	res := driveAsks(t, state, map[string]any{"op": "pass", "allowed": []string{"198.51.100.1"}, "passes": []any{
-		map[string]any{"now": 100, "files": map[string]string{"effective": inForce + "proxy up\n", "resolv": "nameserver 127.0.0.11\n",
-			"egress-refused.log": connectLines("CONNECT files.example.com 443", "CONNECT Files.Example.Com 8443", "DENIED no.example.com 443",
+		map[string]any{"now": 100, "files": map[string]string{"effective": inForce + "proxy up\n", "resolv": "nameserver 127.0.0.11\nsearch corp.example\n",
+			"egress-refused.log": connectLines("CONNECT files.example.com 443", "CONNECT api.corp.example 443", "CONNECT Files.Example.Com 8443", "DENIED no.example.com 443",
 				"CONNECT 203.0.113.7 443", "CONNECT 198.51.100.1 443", "CONNECT 127.0.0.1 80",
 				// Already allowed, and not hosts to ask about.
 				"CONNECT pypi.org 443", "CONNECT api.allowed.example 443", "CONNECT localhost 443", "CONNECT intranet 443",
 				"CONNECT bad..name.example 443", "CONNECT $(id).example 443", "GET files.example.net 443", "CONNECT")}},
 		map[string]any{"now": 102, "append": map[string]string{"egress-refused.log": connectLines("CONNECT files.example.com 443")}},
 	}})
-	if got := entries(res.Records); got != "files.example.com no.example.com 203.0.113.7" {
+	// A CONNECT host is what the program asked for: a search domain never expanded it.
+	if got := entries(res.Records); got != "files.example.com api.corp.example no.example.com 203.0.113.7" {
 		t.Errorf("records: %s", got)
 	}
 	if r := res.Records[0]; r.Count != 2 || r.Kind != "name" {
 		t.Errorf("one host, one record: %+v", r)
 	}
-	if r := res.Records[2]; r.Kind != "address" || len(r.Ports) != 1 || r.Ports[0] != 443 {
+	if r := res.Records[3]; r.Kind != "address" || len(r.Ports) != 1 || r.Ports[0] != 443 {
 		t.Errorf("the address: %+v", r)
 	}
 
@@ -271,7 +272,7 @@ func TestAsksRecordProxy(t *testing.T) {
 			"rotate": []string{"egress-refused.log"}, "after": map[string]string{"egress-refused.log": connectLines("CONNECT after.example.net 443")}},
 	}})
 	// example.com is allowed now: what was refused under it is gone.
-	if got := entries(res.Records); got != "203.0.113.7 before.example.net after.example.net" {
+	if got := entries(res.Records); got != "api.corp.example 203.0.113.7 before.example.net after.example.net" {
 		t.Errorf("after an allow and a rotation: %s", got)
 	}
 	for _, mode := range []string{"narrowed", "off"} {

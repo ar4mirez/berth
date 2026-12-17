@@ -20,8 +20,8 @@
 #
 # What a session reaches goes through the egress proxy (berth-egress-proxy, docs/guides/firewall.md):
 # node's own connections are refused except to the addresses the owner listed by address and to the
-# package mirror, and the proxy (its own user, berth-proxy) and root (the git guard's SSH, this
-# script's own fetches) may reach what the allowlist's names resolve to. The proxy decides from
+# package mirror. The proxy (its own user, berth-proxy) may reach what the allowlist's names resolve
+# to, and root (the git guard's SSH) only GitHub's ranges, on tcp/22 and tcp/443. The proxy decides from
 # /run/berth-egress.policy, which this writes from the same lists as the rules: the allowlist, what
 # was allowed once (with its expiry), the narrow list and what the owner denied. It is started here,
 # kept up by `init-firewall.sh proxy` (entrypoint.sh, every few seconds), and when it isn't
@@ -160,9 +160,16 @@ proxy_pid() {
     kill -0 "$pid" 2>/dev/null && echo "$pid"
   fi
 }
-# proxy_health: "ok <generation of the policy it has>" from the proxy's own port. A listener a
-# session put there says nothing about the proxy: proxy_pid decides whether it runs.
-proxy_health() { curl --noproxy '*' -fsS --max-time 2 "http://$PROXY_LISTEN/healthz" 2>/dev/null; }
+# proxy_health: "ok <generation of the policy it has>" from the proxy's own port, and only while
+# what listens there is the proxy's user: a session can bind the port while the proxy is down, and
+# read the generation from the policy, which is world-readable.
+proxy_health() {
+  local uid out
+  uid=$(id -u "$PROXY_USER") || return 1
+  out=$(ss -Hltne "src $PROXY_LISTEN" 2>/dev/null) && [ -n "$out" ] || return 1
+  ! grep -qv " uid:$uid " <<<"$out" || return 1
+  curl --noproxy '*' -fsS --max-time 2 "http://$PROXY_LISTEN/healthz" 2>/dev/null
+}
 proxy_stop() {
   local pid; pid=$(proxy_pid) || return 0
   kill "$pid" 2>/dev/null || true
@@ -184,7 +191,7 @@ proxy_start() {
   echo "$pid" > "$PROXY_PIDFILE"
   for _ in $(seq 1 50); do
     kill -0 "$pid" 2>/dev/null || break
-    case "$(proxy_health || true)" in "ok "*) return 0 ;; esac
+    case "$(proxy_health || true)" in "ok "*) ! kill -0 "$pid" 2>/dev/null || return 0 ;; esac
     sleep 0.1
   done
   return 1
@@ -242,6 +249,12 @@ if [ "$cmd" = proxy ]; then
   [ -z "$proxy_down" ] || problems+="${problems:+, }$proxy_down"
   # Not while a narrow or an unnarrow is half done: its own status stays until it finishes.
   grep -q 'not applied yet' "$STATUS" 2>/dev/null || echo "$phead${problems:+ ($problems)}" > "$STATUS"
+  # berth-asks says whether the proxy runs from what is in force: the same moment as the status.
+  if [ -f "$EFFECTIVE" ]; then
+    state=up; [ -z "$proxy_down" ] || state=down
+    sed "s/^proxy .*/proxy $state/" "$EFFECTIVE" > "$EFFECTIVE.new" && chmod 644 "$EFFECTIVE.new" \
+      && mv -f "$EFFECTIVE.new" "$EFFECTIVE"
+  fi
   exit 0
 fi
 
@@ -709,8 +722,9 @@ fi
 if [ -n "$dns_ok" ]; then
   if [ -z "$narrowed" ]; then
     # A fetch that fails (GitHub limits it by address) keeps the ranges fetched last, as no DNS
-    # keeps the addresses already allowed: a refresh doesn't shrink the allowlist over it.
-    if meta=$(curl --noproxy '*' -fsS --max-time 10 https://api.github.com/meta) \
+    # keeps the addresses already allowed: a refresh doesn't shrink the allowlist over it. It goes
+    # through the egress proxy, like a session's: root reaches nothing of GitHub's but SSH and HTTPS.
+    if meta=$(curl --proxy "http://$PROXY_LISTEN" --noproxy '' -fsS --max-time 10 https://api.github.com/meta) \
       && ranges=$(jq -r '(.web + .api + .git)[]' <<<"$meta" | grep -v ':') && [ -n "$ranges" ]; then
       printf '%s\n' "$ranges" > "$GITHUB_RANGES.new" && mv -f "$GITHUB_RANGES.new" "$GITHUB_RANGES"
     else
@@ -738,6 +752,14 @@ else
 fi
 [ "$into" = "$SET" ] || ipset swap "$SET-new" "$SET"
 ipset destroy "$SET-new"
+# GitHub's ranges as last fetched, apart: what root may reach, and only where the allowlist does too.
+ipset create -exist berth-github hash:net
+ipset create -exist berth-github-new hash:net; ipset flush berth-github-new
+if [ -s "$GITHUB_RANGES" ]; then
+  while read -r c; do ipset add -exist berth-github-new "$c" 2>/dev/null || true; done < "$GITHUB_RANGES"
+fi
+ipset swap berth-github-new berth-github
+ipset destroy berth-github-new
 
 # The once entries' own addresses, built the same way. One that has expired is never kept, even
 # with no DNS to resolve the others again.
@@ -836,19 +858,20 @@ else
   rule -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT
 fi
 # What a session may reach on its own: the addresses the owner listed, and the mirror. Anything a
-# name allows is reached through the egress proxy: only its user (and root, for the git guard's SSH
-# and this script's own fetches) may connect to the addresses a name resolves to, so a program that
-# ignores HTTPS_PROXY has no route, and a name that shares an address with another can't reach it.
+# name allows is reached through the egress proxy: only its user may connect to the addresses a name
+# resolves to, so a program that ignores HTTPS_PROXY has no route, and a name that shares an address
+# with another can't reach it. Root (the git guard's SSH) may reach GitHub's ranges on tcp/22 and
+# tcp/443, and only while the allowlist (or the narrow list) has those addresses too.
 rule -m set --match-set allowed-direct dst -j ACCEPT
 [ -z "$mirror_on" ] || rule -m set --match-set allowed-mirror dst -j ACCEPT
 proxy_uid=$(id -u "$PROXY_USER")
-for uid in 0 "$proxy_uid"; do
-  rule -m owner --uid-owner "$uid" -m set --match-set "$SET" dst -j ACCEPT
-  rule -m owner --uid-owner "$uid" -m set --match-set "$DNS_SET" dst -j ACCEPT
-  if [ -z "$narrowed" ]; then
-    rule -m owner --uid-owner "$uid" -m set --match-set allowed-once dst -j ACCEPT
-    rule -m owner --uid-owner "$uid" -m set --match-set allowed-once-dns dst -j ACCEPT
-  fi
+allow_sets=("$SET" "$DNS_SET")
+[ -n "$narrowed" ] || allow_sets+=(allowed-once allowed-once-dns)
+for s in "${allow_sets[@]}"; do
+  rule -m owner --uid-owner "$proxy_uid" -m set --match-set "$s" dst -j ACCEPT
+done
+for s in "${allow_sets[@]}"; do
+  rule -p tcp -m multiport --dports 22,443 -m owner --uid-owner 0 -m set --match-set berth-github dst -m set --match-set "$s" dst -j ACCEPT
 done
 # A reset ends a connection that was open at once; the ICMP error alone would leave it retrying.
 [ -z "$narrowed" ] || rule -p tcp -j REJECT --reject-with tcp-reset

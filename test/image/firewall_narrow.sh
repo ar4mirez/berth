@@ -12,10 +12,10 @@ refused() { local h; for h in "$@"; do [ "$(dns "$h")" = REFUSED ] || fail "$ste
 reaches() { n curl -s -o /dev/null --max-time 8 "$@"; }
 open() { local u; for u in "$@"; do reaches "$u" || fail "$step: $u isn't reachable"; done; }
 shut() { local u; for u in "$@"; do ! reaches "$u" || fail "$step: $u is reachable"; done; }
-# by_address <name> <ip>: whether the address itself answers, without asking DNS. As root, which is
-# who the rules still let reach a name's addresses (a session goes through the proxy, which is
-# tested with `proxy_*` below), and not through the proxy.
-by_address() { curl --noproxy '*' -s -o /dev/null --max-time 8 --resolve "$1:443:$2" "https://$1/"; }
+# by_address <name> <ip>: whether the address itself answers, without asking DNS. As the egress
+# proxy's user, the one the rules let reach a name's addresses (a session goes through the proxy,
+# which is tested with `proxy_*` below), and not through the proxy.
+by_address() { setpriv --reuid=berth-proxy --regid=berth-proxy --clear-groups curl --noproxy '*' -s -o /dev/null --max-time 8 --resolve "$1:443:$2" "https://$1/"; }
 fw() { init-firewall.sh "$@" >/tmp/out 2>/tmp/err || fail "$step: init-firewall.sh $*: exit $?: $(cat /tmp/err)"; }
 status_is() { grep -qxE "$1" /run/firewall.status || fail "$step: status is '$(cat /run/firewall.status)', not '$1'"; }
 list() { printf '%s\n' 'mode on' "$@" > /config/firewall.txt; }   # list <entry>...
