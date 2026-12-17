@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Chooses how git reaches github.com in this org (#103), and writes it to git's system config:
 #   https  the gh CLI is signed in: git uses its token, through git-remote-berth
 #   ssh    it isn't, or org.env has GIT_TRANSPORT=ssh: git uses the org's key, through git-ssh-guard
@@ -7,6 +7,7 @@
 #   git-transport apply   choose, and rewrite the config if the choice changed
 #   git-transport show    print the current choice
 set -euo pipefail
+[ "$EUID" != 0 ] || . /usr/local/lib/claude-env/root-path.sh
 
 STATE=/run/git-transport
 RULES=/etc/claude-env/git-transport.gitconfig   # included by git's system config (Dockerfile)

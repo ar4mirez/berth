@@ -131,7 +131,8 @@ repo_checkout_dir() {
 # is moved to quarantine (REPO_POLICY=enforce), or only logged (warn). .claude (Claude's project
 # settings) is always allowed.
 repo_sweep() {
-  local ws="${1:-/workspace}" q="${2:-/quarantine}" log="${3:-/run/repo-policy.log}" e name
+  local ws="${1:-/workspace}" q="${2:-/quarantine}" log="${3:-/run/repo-policy.log}" e name into="" at dest n
+  [[ "$OSTYPE" != linux* ]] || into=-T
   for e in "$ws"/* "$ws"/.[!.]* "$ws"/..?*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     name=$(basename "$e")
@@ -139,8 +140,17 @@ repo_sweep() {
     repo_allowed_dir "$name" && continue
     [ -d "$e" ] && [ ! -L "$e" ] && repo_checkout_dir "$name" && continue
     if [ "${REPO_POLICY:-enforce}" = enforce ] && [ -d "$q" ]; then
-      mv "$e" "$q/$name.$(date +%Y%m%d-%H%M%S)" \
-        && echo "$(date -Is) quarantined /workspace/$name (not a registered repo)" >> "$log"
+      # /quarantine is node's: something left at the name is passed over for a free one, and -T keeps
+      # a link that appears there anyway from taking root's move into the folder it points at.
+      # (GNU mv's; the image's.)
+      at=$(date +%Y%m%d-%H%M%S) n=0
+      dest="$q/$name.$at"
+      while [ -e "$dest" ] || [ -L "$dest" ]; do n=$((n + 1)); dest="$q/$name.$at.$n"; done
+      if mv $into "$e" "$dest"; then
+        echo "$(date -Is) quarantined /workspace/$name (not a registered repo)" >> "$log"
+      else
+        echo "$(date -Is) could not quarantine /workspace/$name (not a registered repo)" >> "$log"
+      fi
     else
       echo "$(date -Is) unregistered: /workspace/$name" >> "$log"
     fi

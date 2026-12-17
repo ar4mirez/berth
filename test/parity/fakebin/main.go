@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ar4mirez/berth/internal/host"
 )
 
 // Rule scripts one kind of call. It is duplicated in the harness (test/parity/harness.go).
@@ -74,6 +76,11 @@ func run(bin string, args []string) (int, error) {
 	rules, err := loadRules()
 	if err != nil {
 		return 0, err
+	}
+	// berth gives what it runs as root in an org's container a PATH of its own (host.RootExec);
+	// ccenv doesn't. The scenarios match and compare the command without it (TestRootExec).
+	if len(args) > 3 && args[0] == "exec" && args[1] == "-e" && args[2] == host.RootPATH {
+		args = append([]string{"exec"}, args[3:]...)
 	}
 	call := Call{Bin: bin, Args: args}
 	for _, k := range loggedEnv {

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Remote Control's supervisor: keeps `claude remote-control` running for the org, so new sessions
 # can be started from claude.ai/code. The entrypoint starts it, as root, when REMOTE_CONTROL=1.
 #
@@ -15,6 +15,7 @@
 # Not `set -e`: a command that fails must never end the supervisor. It used to run under the
 # entrypoint's set -e, where killing its `sleep` ended the loop for good.
 set -uo pipefail
+[ "$EUID" != 0 ] || . /usr/local/lib/claude-env/root-path.sh
 
 ORG="${ORG:?ORG must be set}"
 CFG="${CFG:-/home/node/.claude}"
@@ -27,7 +28,10 @@ CLAUDE="${RC_CLAUDE:-claude}"
 DIR="${RC_DIR:-/workspace}"
 PROC="^$CLAUDE remote-control"
 
-log() { echo "=== $(date -Is) $*" >> "$RC_LOG"; }
+# The log is in node's own folder, so it is only ever written as node: opened by root, a link left
+# at that name would have root append to, or empty, whatever it points at.
+# shellcheck disable=SC2016  # the inner shell expands these
+log() { runuser -u node -- /bin/sh -c 'printf "%s\n" "$1" >> "$2"' sh "=== $(date -Is) $*" "$RC_LOG"; }
 
 # wait_or_retry <seconds>: wait that long, or until a retry is asked for.
 wait_or_retry() {
@@ -61,14 +65,17 @@ wait_stopped() {
 
 while true; do
   if [ -f "$CFG/.credentials.json" ]; then
-    [ -f "$RC_LOG" ] && [ "$(stat -c %s "$RC_LOG")" -gt 5000000 ] && : > "$RC_LOG"
+    # shellcheck disable=SC2016
+    [ -f "$RC_LOG" ] && [ "$(stat -c %s "$RC_LOG")" -gt 5000000 ] && runuser -u node -- /bin/sh -c ': > "$1"' sh "$RC_LOG"
     wait_stopped
     rm -f "$RETRY"   # this attempt answers any request made so far
     log "starting remote-control"
-    ( cd "$DIR" && runuser -u node -- env -u CLAUDE_CODE_OAUTH_TOKEN "$CLAUDE" remote-control \
+    # shellcheck disable=SC2016
+    ( cd "$DIR" && runuser -u node -- /bin/sh -c 'f=$1; shift; exec "$@" >> "$f" 2>&1' sh "$RC_LOG" \
+        env -u CLAUDE_CODE_OAUTH_TOKEN PATH="${BERTH_SESSION_PATH:-$PATH}" "$CLAUDE" remote-control \
         --name "$ORG" --remote-control-session-name-prefix "$ORG" \
         --spawn same-dir --capacity "${REMOTE_CAPACITY:-8}" \
-        --permission-mode bypassPermissions </dev/null >> "$RC_LOG" 2>&1 ) || true
+        --permission-mode bypassPermissions </dev/null ) || true
     if tail -n 3 "$RC_LOG" | grep -q "disabled by your organization's policy"; then
       # The account's org turned Remote Control off: retry hourly so it recovers if an admin enables it.
       log "blocked by organization policy, retrying in 1h"

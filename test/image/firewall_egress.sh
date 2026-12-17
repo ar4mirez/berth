@@ -32,7 +32,9 @@ if grep -q 'example\.com$' "$log"; then fail "a listed name is logged as refused
 if n cat "$log" >/dev/null 2>&1; then fail "node can read the refused lookups"; fi
 
 # --- DNS: a stalled log reader costs log lines, not lookups --------------------------------------
-reader=$(pgrep -P "$(cat /run/dnsmasq.pid)" -x bash | head -1)
+# The reader is a fork of init-firewall.sh: its command line names the script, whatever the
+# interpreter (`#!/bin/bash` makes its comm "init-firewall.s", not "bash").
+reader=$(pgrep -P "$(cat /run/dnsmasq.pid)" -f "init-firewall\.sh" | head -1 || true)
 [ -n "$reader" ] || fail "no log reader under dnsmasq"
 kill -STOP "$reader"
 flood=(); for i in $(seq 1 2000); do flood+=("berth-flood-$i.example.org"); done

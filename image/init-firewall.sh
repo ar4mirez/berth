@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Default-deny egress firewall driven by /config/firewall.txt (live-editable via `berth fw`).
 #   init-firewall.sh apply               (re)build the allowlist and rules; safe to run anytime
 #   init-firewall.sh narrow <entry>...   replace the allowlist with these, and apply (below)
@@ -19,6 +19,7 @@
 # container and whoever set it, and is gone when the container is recreated. A list that can't be
 # read, or has a line that can't be used, allows nothing at all.
 set -euo pipefail
+[ "$EUID" != 0 ] || . /usr/local/lib/claude-env/root-path.sh
 set -f   # entries are split on spaces and may hold a `*`: never expand them against the filesystem
 
 CONF=/config/firewall.txt

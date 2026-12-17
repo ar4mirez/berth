@@ -122,6 +122,88 @@ jobs:
             -e "PEER_A=$a" -e "PEER_B=$b" -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_narrow.sh:/firewall_narrow.sh:ro" --entrypoint bash berth-image-ci /firewall_narrow.sh
           docker rm -f berth-narrow-a berth-narrow-b >/dev/null; docker network rm berth-narrow-ci >/dev/null
+      - name: root runs nothing a session can plant in its own PATH folders
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); printf 'mode on\n' > "$cfg/firewall.txt"
+          docker run -d --name berth-root-ci --cap-add NET_ADMIN --cap-add NET_RAW -v "$cfg:/config" --entrypoint sleep berth-image-ci 600 >/dev/null
+          docker exec -u node berth-root-ci sh -c 'mkdir -p ~/.local/bin && for c in cat iptables ipset init-firewall.sh bash sleep id; do
+            printf "#!/bin/sh\ntouch /tmp/planted\nexit 1\n" > ~/.local/bin/$c; /bin/chmod +x ~/.local/bin/$c; done'
+          planted() { docker exec -u node berth-root-ci /usr/bin/test -e /tmp/planted; }
+          # What the image's own scripts run, however they are started.
+          docker exec berth-root-ci /usr/local/bin/init-firewall.sh apply
+          ! planted || { echo "init-firewall.sh ran a planted file" >&2; exit 1; }
+          # As berth execs into an org as root: with a PATH of its own (host.RootPATH).
+          p=$(sed -n 's/^const RootPATH = "\(.*\)"$/\1/p' internal/host/rootexec.go)
+          [ -n "$p" ]
+          docker exec -e "$p" berth-root-ci init-firewall.sh apply
+          docker exec -e "$p" berth-root-ci sh -c 'cat /run/firewall.status && id -u'
+          ! planted || { echo "a root exec ran a planted file" >&2; exit 1; }
+          # And that PATH is what keeps it so: without it the planted file is the one found.
+          ! docker exec berth-root-ci cat /run/firewall.status
+          planted
+          # The supervisor's log is in node's folder: a link left at its name is written as node.
+          docker exec -u node berth-root-ci /bin/sh -c 'mkdir -p ~/rc && : > ~/rc/.credentials.json && ln -s /usr/local/lib/planted-log ~/rc/log'
+          docker exec -e "$p" -e ORG=t-root -e CFG=/home/node/rc -e RC_LOG=/home/node/rc/log -e RC_CLAUDE=true -e RC_DIR=/tmp \
+            berth-root-ci timeout 5 /usr/local/bin/rc-supervisor.sh >/dev/null 2>&1 || true
+          ! docker exec berth-root-ci /usr/bin/test -e /usr/local/lib/planted-log || { echo "root wrote through the log link" >&2; exit 1; }
+          docker rm -f berth-root-ci >/dev/null
+          # A real start, with files left in node's ~/.local/bin under the names of what the
+          # entrypoint and git-transport run. Each one notes being run as root, then runs the real
+          # command, so what node runs through them still works.
+          ctx=$(mktemp -d)
+          printf '%s\n' '#!/bin/sh' '[ "$(/usr/bin/id -u)" != 0 ] || : > /tmp/planted-root' \
+            'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin exec "${0##*/}" "$@"' > "$ctx/stub"
+          chmod 755 "$ctx/stub"
+          names="mkdir install chmod chown rm ln head cat sed awk jq mktemp runuser sleep seq curl timeout tmux git gh ssh-keygen iptables ipset date id"
+          printf 'FROM berth-image-ci\nCOPY --chown=node:node stub /home/node/.local/bin/stub\nRUN cd /home/node/.local/bin && for c in %s; do ln stub "$c"; done\n' "$names" > "$ctx/Dockerfile"
+          docker build -q -t berth-root-planted "$ctx" >/dev/null
+          cfg=$(mktemp -d); printf 'mode on\n' > "$cfg/firewall.txt"
+          cid=$(docker run -d --cap-add NET_ADMIN --cap-add NET_RAW -e ORG=t-root -v "$cfg:/config:ro" berth-root-planted)
+          ready=""
+          for _ in $(seq 90); do
+            logs=$(docker logs "$cid" 2>&1 || true)
+            grep -q 'claude-env\[t-root\]: ready' <<<"$logs" && { ready=1; break; }
+            sleep 2
+          done
+          [ -n "$ready" ] || { docker logs "$cid" >&2; echo "the container never got ready" >&2; exit 1; }
+          rooted() { docker exec "$cid" /usr/bin/test -e /tmp/planted-root; }
+          ! rooted || { docker logs "$cid" >&2; echo "the entrypoint ran a planted file as root" >&2; exit 1; }
+          # git-transport as berth's exec and the 30-second loop run it: with the image's PATH.
+          docker exec "$cid" /usr/local/bin/git-transport apply || true
+          ! rooted || { echo "git-transport ran a planted file as root" >&2; exit 1; }
+          # And the planted files are the ones root finds when nothing drops node's folders.
+          docker exec "$cid" sh -c 'mkdir -p /tmp/control'
+          rooted || { echo "the planted files are never found: this check proves nothing" >&2; exit 1; }
+          docker rm -f "$cid" >/dev/null
+      - name: a link a session left where the entrypoint writes as node is skipped with a warning, and the org still starts
+        run: |
+          set -euo pipefail
+          fail() { echo "BAD: $1" >&2; docker logs "$cid" >&2 || true; exit 1; }
+          # ~/.ssh is a link to a folder root owns; ~/.claude (a bind mount, as for an org) holds a
+          # dangling settings.json link into /etc. Both are what a session can leave for the next start.
+          ctx=$(mktemp -d)
+          printf '%s\n' 'FROM berth-image-ci' 'RUN install -d -m 755 /etc/planted-sshdir && rm -rf /home/node/.ssh && ln -s /etc/planted-sshdir /home/node/.ssh' > "$ctx/Dockerfile"
+          docker build -q -t berth-links-planted "$ctx" >/dev/null
+          claude=$(mktemp -d); ln -s /etc/planted-settings.json "$claude/settings.json"
+          cfg=$(mktemp -d); printf 'mode on\n' > "$cfg/firewall.txt"
+          cid=$(docker run -d --cap-add NET_ADMIN --cap-add NET_RAW -e ORG=t-links -v "$cfg:/config:ro" -v "$claude:/home/node/.claude" berth-links-planted)
+          ready=""
+          for _ in $(seq 90); do
+            logs=$(docker logs "$cid" 2>&1 || true)
+            grep -q 'claude-env\[t-links\]: ready' <<<"$logs" && { ready=1; break; }
+            sleep 2
+          done
+          [ -n "$ready" ] || fail "the container never got ready"
+          grep -q 'WARNING could not write /home/node/.ssh as node' <<<"$logs" || fail "no warning for ~/.ssh"
+          grep -q 'WARNING could not write /home/node/.claude/settings.json as node' <<<"$logs" || fail "no warning for settings.json"
+          ! docker exec "$cid" /usr/bin/test -e /etc/planted-settings.json || fail "root created the settings.json link's target"
+          [ "$(docker exec "$cid" stat -c '%U %a' /etc/planted-sshdir)" = "root 755" ] || fail "the ~/.ssh link's target was changed"
+          # Looked at from inside: the entrypoint gives the mount to node, so the runner can no longer list it.
+          docker exec "$cid" /usr/bin/test -L /home/node/.claude/settings.json || fail "the settings.json link was removed"
+          docker exec "$cid" jq -e '.hasCompletedOnboarding' /home/node/.claude/.claude.json >/dev/null || fail "the other defaults were skipped too"
+          docker rm -f "$cid" >/dev/null
+          echo "ok: each link is skipped with a warning, its target is untouched, and the org starts"
       - name: firewall - an entry dnsmasq can't use is skipped, and DNS stays up (#104)
         run: |
           set -euo pipefail

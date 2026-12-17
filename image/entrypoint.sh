@@ -1,9 +1,17 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Runs as root: firewall, identity, sshd/ttyd/tmux/remote-control; user-facing work runs as `node`.
 set -euo pipefail
+. /usr/local/lib/claude-env/root-path.sh   # before anything is looked up by name
 
 ORG="${ORG:?ORG must be set}"
-as_node() { runuser -u node -- "$@"; }
+as_node() { runuser -u node -- env PATH="$BERTH_SESSION_PATH" "$@"; }
+# A per-start default written as node in node's own folders. A session may have left a link at the
+# name that node can't write through: warn and skip that default, never abort the start, and never
+# write it as root instead.
+node_default() {  # node_default <path> <command...>
+  local path=$1; shift
+  as_node "$@" || echo "entrypoint: WARNING could not write $path as node (a link there may point where node can't write); skipped it. The org's owner can remove the link." >&2
+}
 
 # --- node becomes the host user (HOST_UID/HOST_GID), before anything runs as node (#38) ---
 . /usr/local/lib/claude-env/uid-remap.sh
@@ -60,15 +68,16 @@ chown root:node /etc/claude-env/env && chmod 640 /etc/claude-env/env
 # --- Git identity (per org) --------------------------------------------------
 # The git key is mounted at /opt/claude-secrets/ssh (root-only). Git's transport is the system-wide
 # git-ssh-guard (see Dockerfile), which only connects for repos in /config/repos.txt.
-install -d -m 700 -o node -g node /home/node/.ssh
+# As node: /home/node is node's, and root would chown and chmod whatever a link left there points at.
+node_default /home/node/.ssh install -d -m 700 /home/node/.ssh
 # Supervised processes' state (berth-proc, #216): the container's own, gone with it. A container
 # that starts again (its restart policy, a reboot) keeps its writable layer: none of it survives.
 rm -rf /run/berth/procs
 install -d -m 755 -o node -g node /run/berth
-as_node git config --global init.defaultBranch main
-as_node git config --global --replace-all safe.directory '*'
-[ -n "${GIT_USER_NAME:-}" ]  && as_node git config --global user.name  "$GIT_USER_NAME"
-[ -n "${GIT_USER_EMAIL:-}" ] && as_node git config --global user.email "$GIT_USER_EMAIL"
+node_default /home/node/.gitconfig git config --global init.defaultBranch main
+node_default /home/node/.gitconfig git config --global --replace-all safe.directory '*'
+[ -z "${GIT_USER_NAME:-}" ]  || node_default /home/node/.gitconfig git config --global user.name  "$GIT_USER_NAME"
+[ -z "${GIT_USER_EMAIL:-}" ] || node_default /home/node/.gitconfig git config --global user.email "$GIT_USER_EMAIL"
 # github.com over HTTPS with gh's token when gh is signed in, else SSH with the org's key (#103).
 # Re-checked every 30 seconds, so a sign-in or sign-out inside the container is picked up.
 /usr/local/bin/git-transport apply || echo "git: WARNING could not choose a transport; github.com stays as it was" >&2
@@ -84,19 +93,23 @@ fi
 
 # --- Claude Code defaults (model + permissions are enforced by managed settings) ---
 CFG=/home/node/.claude
-[ -f "$CFG/settings.json" ] || echo '{ "includeCoAuthoredBy": true }' > "$CFG/settings.json"
-[ -f "$CFG/.claude.json" ] || echo '{}' > "$CFG/.claude.json"
-tmp=$(mktemp)
-jq '.hasCompletedOnboarding = true
-    | .bypassPermissionsModeAccepted = true
-    | .remoteDialogSeen = true
-    | .projects["/workspace"].hasTrustDialogAccepted = true' \
-  "$CFG/.claude.json" > "$tmp" && cat "$tmp" > "$CFG/.claude.json" && rm -f "$tmp"
 # A bind mount shared through virtiofs (Apple's container, #95) refuses a chown of the mount itself.
 # Its files are the host user's whoever writes them, so node can use them anyway.
 if ! chown -R node:node "$CFG" 2>/dev/null; then
   [ "$(awk -v m="$CFG" '$2 == m { print $3 }' /proc/mounts)" = virtiofs ] || { echo "entrypoint: can't make $CFG node's" >&2; exit 1; }
 fi
+# Written as node: the folder is node's, and root would write through a link left at these names.
+# shellcheck disable=SC2016  # the inner shell expands these
+node_default "$CFG/settings.json" sh -c '[ -f "$1" ] || echo "{ \"includeCoAuthoredBy\": true }" > "$1"' sh "$CFG/settings.json"
+# shellcheck disable=SC2016  # the inner shell expands these
+node_default "$CFG/.claude.json" sh -ec '
+  [ -f "$1" ] || echo "{}" > "$1"
+  tmp=$(mktemp)
+  jq "$2" "$1" > "$tmp" && cat "$tmp" > "$1" && rm -f "$tmp" || :' sh "$CFG/.claude.json" \
+  '.hasCompletedOnboarding = true
+    | .bypassPermissionsModeAccepted = true
+    | .remoteDialogSeen = true
+    | .projects["/workspace"].hasTrustDialogAccepted = true'
 
 # berth attaches the mirror to this network right after the container starts: what installs at a
 # start (the setup script, the pinned tools) waits for it, a while.
@@ -129,7 +142,8 @@ fi
 # writes no status.
 rm -f /run/berth/tools.status /run/berth/tools.txt
 [ ! -s /config/tools.txt ] || install -m 644 /config/tools.txt /run/berth/tools.txt
-( cd /home/node && as_node env BERTH_TOOLS_LIST=/run/berth/tools.txt /usr/local/bin/berth-tools ) > /run/berth/tools.log 2>&1 &
+# Its log is opened as node too: /run/berth is node's, and root would write through a link left there.
+( cd /home/node && as_node sh -c 'BERTH_TOOLS_LIST=/run/berth/tools.txt exec /usr/local/bin/berth-tools > /run/berth/tools.log 2>&1' ) &
 
 # --- sshd ---------------------------------------------------------------------
 mkdir -p /etc/ssh/keys

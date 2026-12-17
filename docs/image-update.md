@@ -87,8 +87,8 @@ berth restart "$ORG"                                         # THE RESTART (abou
 docker inspect -f '{{.Config.Image}}' claude-"$ORG"         # the new tag from step B
 berth ls                                                     # up, same ports
 berth fw show "$ORG" | tail -1                               # "live: on <N>" (N can differ a little: DNS)
-docker exec claude-"$ORG" sh -c 'grep -q "^nameserver 127.0.0.1" /etc/resolv.conf && pgrep -x dnsmasq >/dev/null && echo dns-ok'
-docker exec claude-"$ORG" sh -c '[ "$(id -u node)" = "$HOST_UID" ] && echo uid-ok'
+docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin claude-"$ORG" /bin/sh -c 'grep -q "^nameserver 127.0.0.1" /etc/resolv.conf && pgrep -x dnsmasq >/dev/null && echo dns-ok'
+docker exec -e PATH=/usr/sbin:/usr/bin:/sbin:/bin claude-"$ORG" /bin/sh -c '[ "$(id -u node)" = "$HOST_UID" ] && echo uid-ok'
 docker exec -u node claude-"$ORG" touch /home/node/.config/.berth-uid-check
 stat -c '%U' "$LEGACY/orgs/$ORG/home-config/.berth-uid-check" && rm -f "$LEGACY/orgs/$ORG/home-config/.berth-uid-check"   # your user
 docker exec -u node claude-"$ORG" bash -lc 'test -n "${CLAUDE_CODE_OAUTH_TOKEN:-}${ANTHROPIC_API_KEY:-}" && echo token-ok'
