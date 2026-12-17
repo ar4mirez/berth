@@ -48,7 +48,7 @@ $ berth fw asks acme
 3f1c9a2b7d10  files.example.com  (refused 4x, last 2026-12-16T14:02:11Z)
 8b02e6c4a915  203.0.113.7:5432  (refused 1x, last 2026-12-16T14:01:40Z)
               ! a bare address: berth can't tell whose it is
-c7d9410e55aa  @node  (requested 1x, last 2026-12-16T13:58:02Z)
+24763926cbd4  api.example.net  (requested 1x, last 2026-12-16T13:58:02Z)
 answer with: berth fw acme answer <id> once|always|deny (allowing a name allows every name under it)
 $ berth fw answer acme 3f1c9a2b7d10 once
 allowed once: files.example.com, until 15:02 UTC (dropped at the next refresh, within 5 minutes of that)
@@ -75,6 +75,7 @@ allowed once: files.example.com, until 15:02 UTC (dropped at the next refresh, w
 Widening is the owner's. You are the owner on the host's command line, through the API's socket, and with an `admin` token. Everyone else (every MCP server, and a `write` or `restart` token) may only ask:
 
 - `fw allow` of something not already listed, and `fw off`, change nothing. They file an ask, answer `NOT changed: …` with an error (`refused`, 403), and appear in the audit log as `asked`. At most ten requests wait per org, and a denied entry can't be asked for again.
+- An ask is for one host: an exact name or a single address, as the recorder names what it refused. A wildcard (`*.example.com`), a preset (`@node`), a range (`203.0.113.0/24`), or a public or shared domain (`com`, `co.uk`, `github.io`, `amazonaws.com`: the [Public Suffix List](https://publicsuffix.org), and the parents of domains anyone can run a host under) is refused and nothing is filed, not even the request's other entries; the owner adds those directly with `berth fw allow`. An allowed name still covers the names under it ([Domains and wildcards](#domains-and-wildcards)), so look at what an ask names before answering `always`.
 - `fw deny` and `fw on` still work: they only narrow. A `deny` of the `provider` or `mode` line is refused, since removing one can widen.
 - `fw answer`, `fw edit`, `fw narrow` and `fw unnarrow` are refused. No MCP server has a tool for them.
 

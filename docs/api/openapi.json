@@ -4415,7 +4415,7 @@
     },
     "/v1/orgs/{org}/firewall/allow": {
       "post": {
-        "description": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Changes the org: needs the server started with --allow-writes.",
+        "description": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Only an exact host name or a single address can be asked for: a wildcard, a preset, a range or a public or shared domain (such as github.io) is refused and nothing is asked. Changes the org: needs the server started with --allow-writes.",
         "operationId": "firewall_allow",
         "parameters": [
           {
@@ -4601,7 +4601,7 @@
           }
         },
         "summary": "Add entries to an org's egress allowlist",
-        "x-berth-about": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks).",
+        "x-berth-about": "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Only an exact host name or a single address can be asked for: a wildcard, a preset, a range or a public or shared domain (such as github.io) is refused and nothing is asked.",
         "x-berth-access": "write",
         "x-berth-operation": "fw allow"
       }

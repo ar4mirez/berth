@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/ar4mirez/berth/internal/contract"
 )
 
@@ -363,18 +365,22 @@ func capitalized(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+// sharedParents are domains each name under which is anyone's to run: allowing one allows them all.
+var sharedParents = []string{
+	"amazonaws.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "cloudfunctions.net",
+	"core.windows.net", "deno.dev", "firebaseapp.com", "firebaseio.com", "fly.dev", "github.io",
+	"gitlab.io", "herokuapp.com", "netlify.app", "ngrok.app", "ngrok.io", "ngrok-free.app",
+	"ondigitalocean.app", "onrender.com", "pages.dev", "pipedream.net", "r2.dev", "railway.app",
+	"run.app", "storage.googleapis.com", "trycloudflare.com", "vercel.app", "web.app", "workers.dev",
+}
+
 // uploadHosts take data from anyone with an account, or none, or are anyone's to run: a name under
 // one can be someone else's.
-var uploadHosts = []string{
-	"amazonaws.com", "appspot.com", "azurewebsites.net", "cloudfront.net", "cloudfunctions.net",
-	"core.windows.net", "deno.dev", "discord.com", "discordapp.com", "file.io", "firebaseapp.com",
-	"firebaseio.com", "fly.dev", "gist.github.com", "github.io", "gitlab.io", "herokuapp.com",
-	"hooks.slack.com", "netlify.app", "ngrok.app", "ngrok.io", "ngrok-free.app", "ondigitalocean.app",
-	"onrender.com", "paste.ee", "pastebin.com", "pages.dev", "pipedream.net", "r2.dev", "railway.app",
-	"requestbin.com", "run.app", "sentry.io", "statsig.com", "storage.googleapis.com",
-	"api.telegram.org", "transfer.sh", "trycloudflare.com", "vercel.app", "web.app",
-	"webhook.site", "workers.dev",
-}
+var uploadHosts = append([]string{
+	"discord.com", "discordapp.com", "file.io", "gist.github.com", "hooks.slack.com", "paste.ee",
+	"pastebin.com", "requestbin.com", "sentry.io", "statsig.com", "api.telegram.org", "transfer.sh",
+	"webhook.site",
+}, sharedParents...)
 
 // knownHosts are names an org commonly reaches: one nearly the same as one of them is worth a look.
 var knownHosts = []string{
@@ -441,6 +447,33 @@ func askFlags(entry, kind string) []AskFlag {
 		}
 	}
 	return flags
+}
+
+// NotAskable says why an entry can't be asked for, or is "": an ask is for one host, by its exact
+// name or a single address, as the recorder names what it refused. A wildcard, a preset, a range,
+// or a name that is a public or shared suffix (or a parent of one) would allow names nobody asked
+// about, and only the owner adds those.
+func NotAskable(entry string) string {
+	switch AskKind(entry) {
+	case "off", "address":
+		return ""
+	case "preset":
+		return "a preset allows many hosts"
+	case "range":
+		return "a range allows many addresses"
+	}
+	name := strings.ToLower(entry)
+	if strings.HasPrefix(name, "*.") {
+		return "a wildcard allows every name under it"
+	}
+	if ps, _ := publicsuffix.PublicSuffix(name); ps == name ||
+		slices.ContainsFunc(sharedParents, func(p string) bool { return underDomain(p, name) }) {
+		return "a public or shared domain: every name under it is someone else's"
+	}
+	if !askName.MatchString(name) {
+		return "not a host name"
+	}
+	return ""
 }
 
 // randomLabel is a label longer than a person would name a host, or mixing digits and letters the

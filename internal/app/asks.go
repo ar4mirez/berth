@@ -39,6 +39,13 @@ func fwOwnerOnly(o, what string) error {
 // fwRequest files asks to allow entries (or "mode off"): all of them, or none. It returns the
 // error that says so.
 func (a *App) fwRequest(ctx context.Context, o string, entries []string) error {
+	for _, e := range entries {
+		if why := ops.NotAskable(e); why != "" {
+			return &ops.Error{Kind: ops.KindRefused, Code: 1,
+				Msg:  fmt.Sprintf("not changed: %s can't be asked for (%s): an ask is for one host name or address", e, why),
+				Hint: fmt.Sprintf("the owner adds it directly: %s fw %s allow %s", Tool, o, e)}
+		}
+	}
 	denied := map[string]bool{}
 	for _, l := range a.fileEntries(ops.DenyFile(a, o)) {
 		denied[l] = true
@@ -57,8 +64,8 @@ func (a *App) fwRequest(ctx context.Context, o string, entries []string) error {
 	now := time.Now().Unix()
 	for _, e := range entries {
 		// As the recorder names a host, so that a refusal and a request of it are one ask.
-		if ops.AskKind(e) == "name" && e != ops.AskModeOff {
-			e = strings.TrimPrefix(strings.ToLower(e), "*.")
+		if ops.AskKind(e) == "name" {
+			e = strings.ToLower(e)
 		}
 		if denied[e] {
 			return &ops.Error{Kind: ops.KindRefused, Code: 1, Msg: fmt.Sprintf("not changed: %s's owner has said no to %s", o, e)}
@@ -288,7 +295,7 @@ func (a *App) fwAnswer(ctx context.Context, o, f string, content []byte, id, ans
 		} else {
 			next = fileLines(content)
 		}
-		if !hasLine(content, entry) {
+		if entry == ops.AskModeOff || !hasLine(content, entry) {
 			next = append(next, entry)
 		}
 		if err := a.Host.FS.WriteFile(f, []byte(joinLines(next)), 0o644); err != nil {

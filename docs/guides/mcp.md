@@ -83,7 +83,7 @@ uses to refuse writes under `--read-only`.
 | `processes_list`, `process_show` | a running org's supervised processes, and one of them | |
 | `backups_list`, `schedule_status` | the backup files here; the nightly schedule | |
 | `firewall_deny` | remove allowlist entries, applied live | `--allow-writes` |
-| `firewall_allow` | [ask the owner](firewall.md#who-may-widen-the-firewall) to allow entries: it changes nothing unless they are listed already | `--allow-writes` |
+| `firewall_allow` | [ask the owner](firewall.md#who-may-widen-the-firewall) to allow entries: it changes nothing unless they are listed already. Only exact host names or single addresses can be asked for, not a wildcard, preset, range or public or shared domain | `--allow-writes` |
 | `repo_add`, `repo_remove` | register and clone a repo; unregister one (its folder goes to quarantine, not deleted) | `--allow-writes` |
 | `checkout_set`, `checkout_remove` | allow an orchestrator's checkouts by name prefix, bound to a registered repo; stop allowing them | `--allow-writes` |
 | `backup_create` | an encrypted backup of orgs on this machine | `--allow-writes`, and a backup key (`berth backup keygen`) |

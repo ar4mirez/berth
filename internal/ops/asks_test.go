@@ -56,3 +56,37 @@ func TestListed(t *testing.T) {
 		}
 	}
 }
+
+// TestNotAskable: an ask is for one host, by name or address. The suffixes refused are from the
+// Public Suffix List (publicsuffix.org: "com", "co.uk", "github.io", "herokuapp.com") or are a
+// parent of a domain whose names are anyone's ("amazonaws.com", "googleapis.com").
+func TestNotAskable(t *testing.T) {
+	for entry, askable := range map[string]bool{
+		"files.example.com":          true,
+		"Files.Example.com":          true,
+		"someone.github.io":          true,
+		"my-bucket.s3.amazonaws.com": true,
+		"example.co.uk":              true,
+		"203.0.113.7":                true,
+		"mode off":                   true,
+		"com":                        false,
+		"localhost":                  false,
+		"co.uk":                      false,
+		"com.au":                     false,
+		"github.io":                  false,
+		"herokuapp.com":              false,
+		"amazonaws.com":              false,
+		"googleapis.com":             false,
+		"storage.googleapis.com":     false,
+		"*.example.com":              false,
+		"*.github.io":                false,
+		"@node":                      false,
+		"203.0.113.0/24":             false,
+		"0.0.0.0/0":                  false,
+		"203.0.113.7/32":             false,
+	} {
+		if got := NotAskable(entry) == ""; got != askable {
+			t.Errorf("%s: askable %v (%q), want %v", entry, got, NotAskable(entry), askable)
+		}
+	}
+}

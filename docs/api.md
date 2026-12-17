@@ -263,7 +263,7 @@ data: {"org":"acme","id":"3f1c9a2b7d10"}
 curl --unix-socket "$s" -X POST -d '{"answer":"once"}' http://berth/v1/orgs/acme/firewall/asks/3f1c9a2b7d10
 ```
 
-A `write` or `restart` token's `POST …/firewall/allow` or `…/off` changes nothing: it files an ask and answers 403, `refused`, with `NOT changed: …` ([Who may widen the firewall](guides/firewall.md#who-may-widen-the-firewall)).
+A `write` or `restart` token's `POST …/firewall/allow` or `…/off` changes nothing: it files an ask and answers 403, `refused`, with `NOT changed: …` ([Who may widen the firewall](guides/firewall.md#who-may-widen-the-firewall)). Only an exact host name or a single address can be asked for: a wildcard, a preset, a range or a public or shared domain answers 403, `refused`, and files nothing.
 
 ## What a container holds
 

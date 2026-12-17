@@ -488,12 +488,16 @@ jobs:
           grep -qx 'setup: done' <<<"$logs" || fail "no 'setup: done'"
           [ "$(docker exec "$cid" cat /tmp/setup-user)" = node ] || fail "setup didn't run as node"
           docker exec "$cid" grep -qx 'PROFILE_VAR=from-env' /run/berth-setup.log || fail "setup didn't get the org's env"
+          # The entrypoint starts the asks recorder: its file is there, and says it looked just now.
+          fresh='const m = JSON.parse(require("fs").readFileSync("/run/berth-asks/asks.jsonl", "utf8").split("\n")[0]); process.exit(m.recorder && Date.now() / 1000 - m.updated < 15 ? 0 : 1)'
+          for _ in $(seq 10); do docker exec "$cid" /usr/local/bin/node -e "$fresh" 2>/dev/null && break; sleep 1; done
+          docker exec "$cid" /usr/local/bin/node -e "$fresh" || fail "the entrypoint's asks recorder isn't keeping /run/berth-asks/asks.jsonl fresh"
           docker rm -f "$cid" >/dev/null
           start 'echo broken >&2\nexit 3\n'
           grep -q 'setup: failed (exit 3), see /run/berth-setup.log' <<<"$logs" || fail "no 'setup: failed (exit 3)'"
           docker exec "$cid" grep -qx broken /run/berth-setup.log || fail "the failure isn't in the log"
           docker rm -f "$cid" >/dev/null
-          echo "ok: setup runs as node with the org's env, logs to /run/berth-setup.log, and a failure is only logged"
+          echo "ok: setup runs as node with the org's env, logs to /run/berth-setup.log, and a failure is only logged; the asks recorder runs"
       - name: a download that doesn't match its checksum fails the build
         run: |
           if docker build --build-arg TTYD_SHA256_AMD64=0000000000000000000000000000000000000000000000000000000000000000 image/ >/tmp/tamper.log 2>&1; then

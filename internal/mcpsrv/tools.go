@@ -276,7 +276,7 @@ func (s *server) tools() {
 		})
 
 	// --- writing (--allow-writes) --------------------------------------------------------------
-	add(s, "firewall_allow", "fw", "allow", "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks).",
+	add(s, "firewall_allow", "fw", "allow", "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Only an exact host name or a single address can be asked for: a wildcard, a preset, a range or a public or shared domain (such as github.io) is refused and nothing is asked.",
 		func(ctx context.Context, c *call, in fwEditArgs) (FirewallChanged, error) {
 			return c.fwEdit(ctx, "allow", in)
 		})

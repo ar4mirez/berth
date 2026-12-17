@@ -727,7 +727,10 @@ function app() {
       }[answer]
       this.ask(label, [a.question, a.flags, effect].filter(Boolean), '', async () => {
         const out = await this.run(label, 'POST', org(name) + '/firewall/asks/' + a.id, { answer })
-        if (out) this.detail.firewall = out.firewall
+        if (out) {
+          this.detail.firewall = out.firewall
+          this.asks = await this.read(org(name) + '/firewall/asks?all=true').catch(() => this.asks)
+        }
       })
     },
 

@@ -52,8 +52,6 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"firewall.deny (berth-asks)", asks, "deny: '" + FirewallDeny + "',"},
 		{"firewall.requests (berth-asks)", asks, "requests: '" + FirewallRequests + "',"},
 		{"asks file", asks, "asks: '" + AsksFile + "',"},
-		{"asks: recorder started", entrypoint, "/usr/local/bin/" + AsksScript + " record"},
-		{"asks: shipped", dockerfile, "COPY " + AsksScript + " /usr/local/bin/\n"},
 		{"firewall status", firewall, "STATUS=" + FirewallStatus + "\n"},
 		{"firewall narrow list", firewall, "NARROW=" + FirewallNarrow + " "},
 		{"firewall narrow list: its directory", dockerfile, "install -d -m 755 -o root -g root " + path.Dir(FirewallNarrow) + "\n"},

@@ -142,6 +142,14 @@ func TestBerthAsks(t *testing.T) {
 		}
 	})
 
+	t.Run("a request to turn it off, over an earlier off", func(t *testing.T) {
+		files := withFile(withFile(owned, conf, File{Content: "mode off\npypi.org\nmode on\n"}), reqFile, File{Content: "1800000000 mode off\n"})
+		r := answer(t, files, nothingRunning, "mode off", "always")
+		if r.Exit != 0 || !strings.Contains(treeLine(r, conf), `"pypi.org\nmode off\n"`) {
+			t.Errorf("%d %s%s\n%s", r.Exit, r.Stdout, r.Stderr, treeLine(r, conf))
+		}
+	})
+
 	t.Run("on ends an off once", func(t *testing.T) {
 		files := withFile(owned, onceFile, File{Content: "4000000000 mode off\n"})
 		r := run(t, Berth(berthBin), Scenario{Args: []string{"fw", "acme", "on"}, Files: files, Rules: running("acme")})
@@ -193,14 +201,23 @@ func TestBerthAsksOwnerOnly(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"firewall_allow", entries("*.Files.example.com", "@node"), "the owner is asked"},
+		{"firewall_allow", entries("Files.example.com"), "the owner is asked"},
+		{"firewall_allow", entries("*.example.net"), "can't be asked for"},
+		{"firewall_allow", entries("github.io"), "can't be asked for"},
+		{"firewall_allow", entries("amazonaws.com"), "can't be asked for"},
+		{"firewall_allow", entries("com"), "can't be asked for"},
+		{"firewall_allow", entries("co.uk"), "can't be asked for"},
+		{"firewall_allow", entries("ok.example.net", "@node"), "can't be asked for"},
+		{"firewall_allow", entries("203.0.113.0/24"), "can't be asked for"},
+		{"firewall_allow", entries("0.0.0.0/0"), "can't be asked for"},
+		{"firewall_allow", entries("pypi.org"), ""},
 		{"firewall_off", map[string]any{}, "the owner is asked"},
 		{"firewall_allow", entries("denied.example.com"), "has said no"},
 		{"firewall_deny", entries("provider bedrock eu-west-1"), "may not widen"},
 		{"firewall_deny", entries("mode on"), "may not widen"},
-		{"firewall_allow", entries("a1.test", "a2.test", "a3.test", "a4.test", "a5.test", "a6.test", "a7.test", "a8.test"), "asks already wait"},
+		{"firewall_allow", entries("a1.test", "a2.test", "a3.test", "a4.test", "a5.test", "a6.test", "a7.test", "a8.test", "a9.test"), "asks already wait"},
 	} {
-		if text, isErr := call(c.name, c.args); !isErr || !strings.Contains(text, c.want) {
+		if text, isErr := call(c.name, c.args); isErr != (c.want != "") || !strings.Contains(text, c.want) {
 			t.Errorf("%s %v: isError %v, %s", c.name, c.args, isErr, text)
 		}
 	}
@@ -212,9 +229,14 @@ func TestBerthAsksOwnerOnly(t *testing.T) {
 		t.Errorf("on: %s", text)
 	}
 	text, isErr := call("firewall_asks", map[string]any{})
-	for _, want := range []string{`"entry":"files.example.com"`, `"entry":"@node"`, `"entry":"mode off"`, `"sources":["requested"]`} {
+	for _, want := range []string{`"entry":"files.example.com"`, `"entry":"mode off"`, `"sources":["requested"]`} {
 		if isErr || !strings.Contains(text, want) {
 			t.Errorf("firewall_asks: no %s in %s", want, text)
+		}
+	}
+	for _, not := range []string{"example.net", "github.io", "amazonaws", `"com"`, "co.uk", "@node", "203.0.113", "0.0.0.0"} {
+		if strings.Contains(text, not) {
+			t.Errorf("firewall_asks: a refused request %s was filed: %s", not, text)
 		}
 	}
 	if list, err := cs.ListTools(t.Context(), nil); err != nil {
