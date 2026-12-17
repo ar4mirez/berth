@@ -145,6 +145,10 @@ var Catalog = map[string]Op{
 		// container. Its entries are the caller's to choose, so it can also add a host.
 		"narrow":   {Access: Write, Admin: true, AdminWhy: "replaces the org's allowlist, with whatever hosts it is given, and cuts its open connections"},
 		"unnarrow": {Access: Write, Admin: true, AdminWhy: "widens what a narrowed org can reach"},
+		// What the firewall refused, and the owner's answer to it. Only an admin answers: a caller
+		// that may not widen can only ask (allow and off file an ask for one).
+		"asks":   readJSON,
+		"answer": {Access: Write, Admin: true, AdminWhy: "widens what the org can reach"},
 		// Mirror mode: showing reads; setting it is saved for the org's next up or restart.
 		"mirror": {Access: BySub, Subs: map[string]Op{
 			"": readText("a report for a person"),

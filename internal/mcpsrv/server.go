@@ -215,6 +215,11 @@ func register[In, Out any](s *server, spec Spec, description string, h func(ctx 
 				d()
 			}
 		}()
+		// Widening an org's firewall is the owner's (app.Requesting): anyone else asks.
+		asked := func() bool { return false }
+		if !by.Admin {
+			ctx, asked = app.Requesting(ctx)
+		}
 		record := func(outcome string, err error) {
 			// Every write asked for, and every secret shown: who may see one is worth a record.
 			if op.Access != ops.Write && !op.Admin {
@@ -248,7 +253,11 @@ func register[In, Out any](s *server, spec Spec, description string, h func(ctx 
 				msg = o + "\n" + msg
 			}
 			err = &ops.Error{Kind: e.Kind, Code: e.Code, Msg: ops.Respell(msg), Quiet: e.Quiet}
-			record("failed", err)
+			outcome := "failed"
+			if asked() {
+				outcome = "asked" // nothing was changed: the owner is asked
+			}
+			record(outcome, err)
 			return zero, err
 		}
 		record("ok", nil)

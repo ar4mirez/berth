@@ -67,7 +67,7 @@ An org's page:
 | Tab | What it shows | What you can do there |
 |---|---|---|
 | Info | the connection sheet: state, the claude.ai/code link, address, SSH, the browser terminal, the git key | open the link or the terminal (its user is shown, and its password when you ask), copy the SSH command or the key, sign the org in to Claude or GitHub, restart Remote Control, destroy the org |
-| Firewall | the allowlist, and whether the firewall is live | turn it on or off, reload it, allow entries, deny one, test what the org can reach |
+| Firewall | the allowlist, whether the firewall is live, and the [asks](firewall.md#asks) waiting for you | turn it on or off, reload it, allow entries, deny one, test what the org can reach; answer an ask (the `admin` scope) |
 | Repos | registered repos, their branch and state, and what isn't registered | add, remove, sync |
 | Env | the names of the org's variables, never their values | set one (its value is typed unseen, and never shown again), remove one |
 | Packages | the system packages the org's image adds, and that image | add, remove (there after the org's next restart) |

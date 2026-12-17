@@ -7,11 +7,12 @@ doesn't resolve (`Could not resolve host`, `EAI_AGAIN`). A name the allowlist do
 same thing. So does a service on the host, or on the org's network, that is no longer reachable
 ([The host and the org's network](guides/firewall.md#the-host-and-the-orgs-network)).
 
-1. **Test it.** `berth fw test acme <host>` shows whether the org can reach the host now.
-2. **Allow it.** `berth fw allow acme <host>` (or a preset: `berth fw presets acme`). It applies at once.
-3. **If it still fails,** the site may use other hosts, such as a CDN or an auth domain, or its addresses may have
+1. **See what was asked.** `berth fw asks acme` lists what the firewall refused; `berth fw answer acme <id> once` or `always` allows it ([Asks](guides/firewall.md#asks)).
+2. **Test it.** `berth fw test acme <host>` shows whether the org can reach the host now.
+3. **Allow it.** `berth fw allow acme <host>` (or a preset: `berth fw presets acme`). It applies at once.
+4. **If it still fails,** the site may use other hosts, such as a CDN or an auth domain, or its addresses may have
    changed. Try `berth fw reload acme`.
-4. **Still unsure?** `berth fw off acme`, then retry, tells you whether the firewall is the cause. Turn it back on
+5. **Still unsure?** `berth fw off acme`, then retry, tells you whether the firewall is the cause. Turn it back on
    after (`berth fw on acme`).
 
 See [The firewall](guides/firewall.md).

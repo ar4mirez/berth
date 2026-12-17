@@ -117,10 +117,17 @@ func runFor(st config.State) func(ctx context.Context, by mcpsrv.Caller, args []
 		if output == app.OutputJSON {
 			full = append(full, "--output", "json")
 		}
-		code := executeContext(app.Served(ctx), root, append(full, args...), strings.NewReader(""), stdout, stderr)
-		if code == 0 {
+		run, asked := app.Served(ctx), func() bool { return false }
+		if !by.Admin { // widening a firewall is the owner's: anyone else asks
+			run, asked = app.Requesting(run)
+		}
+		code := executeContext(run, root, append(full, args...), strings.NewReader(""), stdout, stderr)
+		switch {
+		case code == 0:
 			audit("ok")
-		} else {
+		case asked():
+			audit("asked")
+		default:
 			audit("failed")
 		}
 		return code

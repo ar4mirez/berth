@@ -10,6 +10,18 @@
         "matcher": "Bash|Read|Edit|MultiEdit|Write|NotebookEdit|NotebookRead|Glob|Grep|LS",
         "hooks": [ { "type": "command", "command": "node /usr/local/lib/claude-env/repo-guard.js", "timeout": 10 } ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|WebFetch",
+        "hooks": [ { "type": "command", "command": "node /usr/local/bin/berth-asks hook", "timeout": 10 } ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|WebFetch",
+        "hooks": [ { "type": "command", "command": "node /usr/local/bin/berth-asks hook", "timeout": 10 } ]
+      }
     ]
   }
 }

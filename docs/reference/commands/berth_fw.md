@@ -44,6 +44,8 @@ berth fw [flags]
 
 * [berth](berth.md)	 - berth: one Claude Code container per organization
 * [berth fw allow](berth_fw_allow.md)	 - add entries to the allowlist
+* [berth fw answer](berth_fw_answer.md)	 - answer an ask: allow it for an hour, allow it, or never
+* [berth fw asks](berth_fw_asks.md)	 - what the firewall refused or was asked to open, waiting for your answer
 * [berth fw deny](berth_fw_deny.md)	 - remove entries from the allowlist
 * [berth fw edit](berth_fw_edit.md)	 - edit the allowlist in $EDITOR, then apply it
 * [berth fw mirror](berth_fw_mirror.md)	 - take packages and toolchains from berth's mirror (applies at the next restart)

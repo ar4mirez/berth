@@ -223,6 +223,7 @@ function app() {
     tokenInput: '',
     signInError: '',
     server: { version: '', read_only: false, writes: false, restarts: false, admin: false },
+    asks: null,
     offline: '',
 
     route: parseRoute(''),
@@ -402,6 +403,12 @@ function app() {
         if (this.route !== route) return // the page moved on while it was read
         this.detail[route.tab] = doc
         if (route.tab === 'logs') this.logLines = doc.lines
+        // What the firewall refused is read beside it: an org that can't say still shows its list.
+        if (route.tab === 'firewall') {
+          const asks = await this.read(org(name) + '/firewall/asks?all=true').catch(() => null)
+          if (this.route !== route) return
+          this.asks = asks
+        }
         this.tabError = noError()
       } catch (e) {
         if (this.route === route) this.tabError = { message: e.message, hint: e.hint || '' }
@@ -522,6 +529,30 @@ function app() {
 
     get fwEntries() {
       return this.detail.firewall ? this.detail.firewall.entries : []
+    },
+
+    // What the owner is asked about: an ask is another org's once the page has moved on.
+    get askList() {
+      if (!this.asks || this.asks.org !== this.route.org.split('@')[0]) return []
+      return this.asks.asks.map((a) => ({
+        id: a.id,
+        entry: a.entry,
+        question: a.question,
+        about: (a.sources.includes('requested') ? 'asked for' : 'refused ' + a.count + 'x') +
+          (a.ports.length ? ' on port ' + a.ports.join(', ') : '') + ', last ' + when(a.last, a.last),
+        flags: a.flags.map((f) => f.text).join(' '),
+        answers: a.answers,
+      }))
+    },
+
+    get askNote() {
+      const a = this.asks
+      if (!a || a.org !== this.route.org.split('@')[0] || a.recording !== false) return ''
+      return "Refusals aren't being recorded: blocks still hold, but you aren't asked about them."
+    },
+
+    get hasAsks() {
+      return this.askList.length > 0 || this.askNote !== ''
     },
 
     get repoList() {
@@ -682,6 +713,25 @@ function app() {
       this.ask('berth fw deny ' + name + ' ' + entry, ['It removes ' + entry + ' from the allowlist. ' + name + ' can no longer reach it, at once.'], '', async () => {
         const out = await this.run('berth fw deny ' + name + ' ' + entry, 'POST', org(name) + '/firewall/deny', { entries: [entry] })
         if (out) this.detail.firewall = out.firewall
+      })
+    },
+
+    // answer asks first, whichever the answer: two of them widen what the org reaches, and a deny
+    // is never asked again.
+    answer(a, answer) {
+      const name = this.route.org
+      const label = 'berth fw answer ' + name + ' ' + a.id + ' ' + answer
+      const effect = {
+        once: 'It allows ' + a.entry + ' for an hour.',
+        always: 'It adds ' + a.entry + ' to the allowlist.',
+        deny: a.entry + ' stays blocked, and you are not asked about it again.',
+      }[answer]
+      this.ask(label, [a.question, a.flags, effect].filter(Boolean), '', async () => {
+        const out = await this.run(label, 'POST', org(name) + '/firewall/asks/' + a.id, { answer })
+        if (out) {
+          this.detail.firewall = out.firewall
+          this.asks = await this.read(org(name) + '/firewall/asks?all=true').catch(() => this.asks)
+        }
       })
     },
 

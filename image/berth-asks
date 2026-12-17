@@ -1,0 +1,356 @@
+#!/usr/bin/env node
+// berth-asks: what the firewall refused, for the org's owner to answer (docs/guides/firewall.md#asks).
+//   berth-asks          what was refused lately, and what became of it
+//   berth-asks record   (root, from entrypoint.sh) keep /run/berth-asks/asks.jsonl up to date
+//   berth-asks hook     (Claude Code's PostToolUse and PostToolUseFailure hook, managed settings)
+//                       tell the session what the firewall has just refused
+//
+// The recorder's two sources are root's: the lookups dnsmasq refused (init-firewall.sh), and the
+// ipset "berth-refused" of addresses a connection was refused to. So a record says only what was
+// measured (the host, the port, how often, when) and holds no text of the agent's. A looked-up name
+// is still the agent's choice, so only a plain hostname or IPv4 address is ever recorded.
+//
+// Nothing here allows anything: the owner answers on the host (berth fw <org> answer), and berth
+// reads the file with docker exec.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+
+const PATHS = {
+  asks: '/run/berth-asks/asks.jsonl',          // root's, readable by all
+  log: '/var/log/berth/dns-refused.log',       // init-firewall.sh: "<time> <type> <name>"
+  effective: '/run/berth-firewall.effective',  // init-firewall.sh: what is allowed now
+  resolv: '/run/resolv.conf.upstream',         // for its search domains
+  deny: '/config/firewall.deny',
+  once: '/config/firewall.once',
+  requests: '/config/firewall.requests',
+  org: '/etc/claude-env/org',
+  told: '/tmp',                                // the hook: what each session was told
+};
+
+const LIMITS = {
+  records: 100,      // hosts kept at once
+  perMinute: 20,     // new hosts taken in a minute
+  stale: 3600,       // a record this long unseen gives way to a new one when the file is full
+  ports: 8,
+  logBytes: 1 << 20, // most of the refused log read in one pass
+};
+const SETS = ['allowed', 'allowed-dns', 'allowed-once', 'allowed-once-dns'];
+
+const LABEL = '[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?';
+const NAME_RE = new RegExp(`^${LABEL}(\\.${LABEL})+$`);
+const OCTET = '(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])';
+const IP_RE = new RegExp(`^${OCTET}(\\.${OCTET}){3}$`);
+
+const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+const lines = (file) => read(file).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+
+// askID is how an entry is named when it is answered. berth computes it the same way
+// (internal/ops/asks.go).
+const askID = (entry) => crypto.createHash('sha256').update(entry).digest('hex').slice(0, 12);
+
+function searchDomains(resolv) {
+  return lines(resolv).filter((l) => /^(search|domain)\s/.test(l))
+    .flatMap((l) => l.split(/\s+/).slice(1)).map((d) => d.toLowerCase().replace(/\.$/, '')).filter(Boolean);
+}
+
+// askedName is the host a refused lookup is asked about, or '' for one that isn't asked: not a
+// hostname, a single label, a reverse or multicast lookup, or a name the resolver itself made by
+// appending a search domain to a full one.
+function askedName(raw, search = []) {
+  let name = String(raw).toLowerCase().replace(/\.$/, '');
+  name = name.replace(/^(_[a-z0-9-]+\.)+/, '');   // _service._proto. of an SRV lookup
+  if (name.length > 253 || !NAME_RE.test(name) || IP_RE.test(name)) return '';
+  if (/\.(arpa|local|localhost)$/.test(name) || /^[0-9.]+$/.test(name)) return '';
+  for (const s of search) {
+    if (name.endsWith(`.${s}`) && name.slice(0, -s.length - 1).includes('.')) return '';
+  }
+  return name;
+}
+
+// askedAddress is whether an address is asked about: not loopback, "this host", multicast or
+// broadcast.
+function askedAddress(ip) {
+  if (!IP_RE.test(ip)) return false;
+  const first = Number(ip.split('.')[0]);
+  return first !== 0 && first !== 127 && first < 224;
+}
+
+const covered = (name, allowed) => allowed.some((a) => name === a || name.endsWith(`.${a}`));
+
+// effective is what init-firewall.sh last put in force.
+function effective(file) {
+  const out = { mode: '', names: [], addresses: false };
+  for (const l of lines(file)) {
+    const [key, value] = l.split(' ');
+    if (key === 'mode') out.mode = value;
+    else if (key === 'name') out.names.push(value.toLowerCase().replace(/^\*\./, ''));
+    else if (key === 'addresses') out.addresses = value === 'recorded';
+  }
+  return out;
+}
+
+// load reads the file the recorder keeps: a first line about the recorder, then one per host.
+function load(file) {
+  const state = { meta: { recorder: 1, updated: 0, dropped: 0, cursor: null }, records: new Map() };
+  for (const l of read(file).split('\n')) {
+    let v;
+    try { v = JSON.parse(l); } catch { continue; }
+    if (v && v.recorder) state.meta = { ...state.meta, ...v };
+    else if (v && typeof v.entry === 'string') state.records.set(v.entry, v);
+  }
+  return state;
+}
+
+function save(file, state) {
+  const out = [state.meta, ...state.records.values()].map((r) => JSON.stringify(r)).join('\n') + '\n';
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, out, { mode: 0o644 });
+  fs.chmodSync(tmp, 0o644);
+  fs.renameSync(tmp, file);
+}
+
+// newLines returns the refused log's lines since the cursor, and moves the cursor past them. The
+// log is rotated to <file>.1 (init-firewall.sh, dns_log): what was left of the old one is read first.
+function newLines(file, cursor) {
+  let st;
+  try { st = fs.statSync(file); } catch { return { lines: [], cursor }; }
+  const from = (f, start, size) => {
+    if (size <= start) return { text: '', end: start };
+    const at = Math.max(start, size - LIMITS.logBytes);
+    const buf = Buffer.alloc(size - at);
+    const fd = fs.openSync(f, 'r');
+    let n;
+    try { n = fs.readSync(fd, buf, 0, buf.length, at); } finally { fs.closeSync(fd); }
+    const nl = buf.lastIndexOf(10, n - 1);        // a line still being written waits for the next pass
+    if (nl < 0) return { text: '', end: at };
+    return { text: buf.toString('utf8', 0, nl), end: at + nl + 1 };
+  };
+  let text = '';
+  let off = cursor ? cursor.off : 0;
+  if (cursor && cursor.ino !== st.ino) {
+    try {
+      const old = fs.statSync(`${file}.1`);
+      if (old.ino === cursor.ino) text = from(`${file}.1`, off, old.size).text;
+    } catch { /* gone */ }
+    off = 0;
+  }
+  if (st.size < off) off = 0;
+  const now = from(file, off, st.size);
+  return { lines: [text, now.text].join('\n').split('\n').filter(Boolean), cursor: { ino: st.ino, off: now.end } };
+}
+
+// note adds one refusal to the records, under the caps: a host is one record, a full file makes
+// room only by dropping one long unseen, and only so many new hosts are taken a minute. What isn't
+// recorded stays blocked, and is counted.
+function note(state, taken, entry, kind, port, now) {
+  let r = state.records.get(entry);
+  if (!r) {
+    while (taken.length && taken[0] <= now - 60) taken.shift();
+    if (taken.length >= LIMITS.perMinute) { state.meta.dropped++; return; }
+    if (state.records.size >= LIMITS.records) {
+      const old = [...state.records.values()].filter((o) => o.last <= now - LIMITS.stale)
+        .sort((a, b) => a.last - b.last)[0];
+      if (!old) { state.meta.dropped++; return; }
+      state.records.delete(old.entry);
+    }
+    taken.push(now);
+    r = { entry, kind, ports: [], count: 0, first: now, last: now };
+    state.records.set(entry, r);
+  }
+  // One second of a host's A and AAAA lookups is one refusal to a person.
+  if (r.count === 0 || r.last !== now) r.count = Math.min(r.count + 1, 1e9);
+  r.last = now;
+  if (port && !r.ports.includes(port) && r.ports.length < LIMITS.ports) r.ports.push(port);
+}
+
+const ipNum = (ip) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+
+const ipset = (...args) => execFileSync('ipset', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+
+// kernel is what the recorder asks ipset; the tests replace it.
+const kernel = {
+  // refused takes the addresses a connection was refused to since the last time: [ip, port] each.
+  refused() {
+    let out;
+    try { out = ipset('save', 'berth-refused'); } catch { return []; }
+    const hits = [...out.matchAll(/^add berth-refused ([0-9.]+),(?:tcp|udp):([0-9]+)\b/gm)].map((m) => [m[1], Number(m[2])]);
+    if (hits.length) { try { ipset('flush', 'berth-refused'); } catch { /* seen again next pass */ } }
+    return hits;
+  },
+  // allowed reads the allowed sets once, and returns whether an address is in one of them.
+  allowed() {
+    const exact = new Set();
+    const nets = [];
+    for (const s of SETS) {
+      let out;
+      try { out = ipset('save', s); } catch { continue; }
+      for (const m of out.matchAll(/^add \S+ ([0-9.]+)(?:\/([0-9]+))?/gm)) {
+        const bits = m[2] === undefined ? 32 : Number(m[2]);
+        if (bits >= 32) { exact.add(m[1]); continue; }
+        const size = 2 ** (32 - bits);
+        const start = Math.floor(ipNum(m[1]) / size) * size;
+        nets.push([start, start + size]);
+      }
+    }
+    return (ip) => exact.has(ip) || nets.some(([from, to]) => ipNum(ip) >= from && ipNum(ip) < to);
+  },
+};
+
+// pass is one turn of the recorder: take what was refused since the last one, and forget what is
+// allowed by now. While the firewall is narrowed nothing is taken: a narrow list holds a run back
+// on purpose, and its refusals aren't questions for the owner.
+function pass(state, taken, now, paths = PATHS, fw = kernel) {
+  const eff = effective(paths.effective);
+  const search = searchDomains(paths.resolv);
+  const { lines: refused, cursor } = newLines(paths.log, state.meta.cursor);
+  state.meta.cursor = cursor;
+  const addresses = fw.refused();
+  let inSets;
+  const allowed = (ip) => (inSets ??= fw.allowed())(ip);
+  if (eff.mode === 'on') {
+    for (const l of refused) {
+      const name = askedName(l.split(' ').slice(2).join(' '), search);
+      if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
+    }
+    for (const [ip, port] of addresses) {
+      if (askedAddress(ip) && !allowed(ip)) note(state, taken, ip, 'address', port, now);
+    }
+    for (const r of state.records.values()) {
+      if (r.kind === 'name' ? covered(r.entry, eff.names) : allowed(r.entry)) state.records.delete(r.entry);
+    }
+  }
+  state.meta.updated = now;
+}
+
+function record() {
+  fs.mkdirSync(path.dirname(PATHS.asks), { recursive: true, mode: 0o755 });
+  fs.chmodSync(path.dirname(PATHS.asks), 0o755);
+  const state = load(PATHS.asks);
+  const taken = [];
+  let written = '';
+  let at = 0;
+  const turn = () => {
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      pass(state, taken, now);
+      // Written when something changed, and every few seconds as a sign of life.
+      const { updated, ...meta } = state.meta;
+      const next = JSON.stringify([meta, [...state.records.values()]]);
+      if (next !== written || now - at >= 5) {
+        save(PATHS.asks, state);
+        written = next;
+        at = now;
+      }
+    } catch (e) {
+      process.stderr.write(`berth-asks: ${e.message}\n`);
+    }
+  };
+  turn();
+  setInterval(turn, 1000);
+}
+
+// --- what the agent is told ----------------------------------------------------------------------
+
+// denied is whether the owner answered no.
+const denied = (entry, paths) => lines(paths.deny).includes(entry);
+
+const ago = (s) => (s < 90 ? `${Math.max(s, 0)}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`);
+
+function orgName(paths) { return read(paths.org).trim() || '<org>'; }
+
+// list is `berth-asks`.
+function list(now, paths = PATHS) {
+  const eff = effective(paths.effective);
+  const org = orgName(paths);
+  const out = [];
+  const { meta, records } = load(paths.asks);
+  if (eff.mode === 'off') out.push('The firewall is off: nothing is refused.');
+  if (eff.mode === 'narrowed') out.push('The firewall is narrowed: only the narrow list is reachable, and nothing is asked until it is cleared.');
+  if (now - meta.updated > 30) {
+    out.push('Refusals are not being recorded (the recorder is not running), so the owner is not asked. Blocks still hold.',
+      `Ask the user to run on the host: berth fw allow ${org} <host>`);
+  }
+  for (const r of [...records.values()].sort((a, b) => b.last - a.last)) {
+    const what = denied(r.entry, paths) ? 'the owner said no' : 'the owner is asked';
+    const ports = r.ports.length ? `:${r.ports.join(',')}` : '';
+    out.push(`${askID(r.entry)}  refused  ${r.entry}${ports}  ${r.count}x, last ${ago(now - r.last)} ago: ${what}`);
+  }
+  for (const l of lines(paths.requests)) {
+    const entry = l.split(' ').slice(1).join(' ');
+    if (entry && !records.has(entry)) out.push(`${askID(entry)}  asked    ${entry}: the owner is asked`);
+  }
+  for (const l of lines(paths.once)) {
+    const [until, ...entry] = l.split(' ');
+    if (Number(until) > now) out.push(`allowed once: ${entry.join(' ')}, for another ${ago(Number(until) - now)}`);
+  }
+  if (!out.length) out.push('Nothing refused.');
+  return out.join('\n');
+}
+
+// FAILURE is how a refusal shows in what a tool printed.
+const FAILURE = /could not resolve|temporary failure in name resolution|name or service not known|ENOTFOUND|EAI_AGAIN|connection refused|ECONNREFUSED|administratively prohibited|no route to host|EHOSTUNREACH|network is unreachable|ENETUNREACH|server misbehaving|no such host|failed to resolve|lookup .{1,200} on 127\.0\.0\.1/i;
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+// message is what the hook adds after a tool call: the hosts refused during it that this session
+// hasn't been told about.
+function message(event, now, paths = PATHS) {
+  const eff = effective(paths.effective);
+  const session = String(event.session_id || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || 'none';
+  const file = path.join(paths.told, `berth-asks-told-${session}`);
+  let told = {};
+  try { told = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* nothing yet */ }
+  const failed = FAILURE.test(JSON.stringify([event.tool_response, event.error]) || '');
+  if (eff.mode === 'narrowed') {
+    if (!failed || told[' narrowed']) return '';
+    told[' narrowed'] = now;
+    fs.writeFileSync(file, JSON.stringify(told));
+    return 'berth: the firewall is narrowed for now, so only a few hosts are reachable and the owner is not asked about the others. Don\'t retry or work around it.';
+  }
+  const took = Number(event.duration_ms) > 0 ? Math.ceil(event.duration_ms / 1000) : 30;
+  const since = now - took - 2;
+  const fresh = () => [...load(paths.asks).records.values()]
+    .filter((r) => r.last >= since && (askedName(r.entry) || askedAddress(r.entry)))
+    .filter((r) => told[r.entry] !== (denied(r.entry, paths) ? 'denied' : 'asked'));
+  let found = fresh();
+  // The recorder takes a second to write what was just refused.
+  for (let i = 0; failed && !found.length && i < 10; i++) { sleep(250); found = fresh(); }
+  if (!found.length) return '';
+  const said = [];
+  for (const r of found.sort((a, b) => b.last - a.last).slice(0, 5)) {
+    const no = denied(r.entry, paths);
+    told[r.entry] = no ? 'denied' : 'asked';
+    said.push(no ? `${r.entry} refused, and the owner has said no` : `${r.entry} refused, owner asked (ask ${askID(r.entry)})`);
+  }
+  fs.writeFileSync(file, JSON.stringify(told));
+  return `berth firewall: ${said.join('; ')}. The request failed and stays blocked until the owner answers, which may never happen: ` +
+    'don\'t retry in a loop or work around it. Say what you could not reach, and carry on with what doesn\'t need it. `berth-asks` shows the state.';
+}
+
+function hook(input) {
+  const event = JSON.parse(input || '{}');
+  if (event.hook_event_name !== 'PostToolUse' && event.hook_event_name !== 'PostToolUseFailure') return;
+  const text = message(event, Math.floor(Date.now() / 1000));
+  if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event.hook_event_name, additionalContext: text } }));
+}
+
+module.exports = { LIMITS, askID, askedName, askedAddress, effective, load, save, newLines, pass, list, message };   // for berth's tests
+
+if (require.main === module) {
+  const cmd = process.argv[2] || 'list';
+  if (cmd === 'record') record();
+  else if (cmd === 'hook') {
+    let data = '';
+    process.stdin.on('data', (c) => { data += c; });
+    // A hook that fails says nothing: the tool call it follows has already happened.
+    process.stdin.on('end', () => { try { hook(data); } catch { /* nothing to add */ } process.exit(0); });
+  } else if (cmd === 'list' && process.argv.length <= 3) {
+    process.stdout.write(list(Math.floor(Date.now() / 1000)) + '\n');
+  } else {
+    process.stderr.write('usage: berth-asks [list | record | hook]\n');
+    process.exit(2);
+  }
+}

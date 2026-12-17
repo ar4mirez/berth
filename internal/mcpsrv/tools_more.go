@@ -80,7 +80,7 @@ func (s *server) moreTools() {
 	for _, verb := range []string{"on", "off", "reload"} {
 		what := map[string]string{
 			"on":     "Turn an org's egress firewall on: only what its allowlist names can be reached. Applied live; nothing restarts.",
-			"off":    "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts.",
+			"off":    "Turn an org's egress firewall off: the org can reach anything until it is turned on again. Applied live; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked.",
 			"reload": "Apply an org's allowlist again in its running container, resolving its names anew: for a host whose addresses changed. Nothing restarts.",
 		}[verb]
 		add(s, "firewall_"+verb, "fw", verb, what,

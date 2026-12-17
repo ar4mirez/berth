@@ -28,6 +28,7 @@ func TestImageAndComposeAgree(t *testing.T) {
 	firewall := shipped(t, "image/init-firewall.sh")
 	policy := shipped(t, "image/repo-policy.sh")
 	guard := shipped(t, "image/repo-guard.js")
+	asks := shipped(t, "image/berth-asks")
 	secretsEnv := shipped(t, "image/secrets-env.sh")
 
 	checks := []struct {
@@ -46,6 +47,11 @@ func TestImageAndComposeAgree(t *testing.T) {
 		{"checkouts.txt (repo-policy.sh)", policy, "CHECKOUTS_FILE=" + CheckoutsFile + "\n"},
 		{"checkouts.txt (repo-guard.js)", guard, "const CHECKOUTS = '" + CheckoutsFile + "';"},
 		{"firewall.txt", firewall, "CONF=" + FirewallFile + "\n"},
+		{"firewall.once", firewall, "ONCE_CONF=" + FirewallOnce + " "},
+		{"firewall.once (berth-asks)", asks, "once: '" + FirewallOnce + "',"},
+		{"firewall.deny (berth-asks)", asks, "deny: '" + FirewallDeny + "',"},
+		{"firewall.requests (berth-asks)", asks, "requests: '" + FirewallRequests + "',"},
+		{"asks file", asks, "asks: '" + AsksFile + "',"},
 		{"firewall status", firewall, "STATUS=" + FirewallStatus + "\n"},
 		{"firewall narrow list", firewall, "NARROW=" + FirewallNarrow + " "},
 		{"firewall narrow list: its directory", dockerfile, "install -d -m 755 -o root -g root " + path.Dir(FirewallNarrow) + "\n"},

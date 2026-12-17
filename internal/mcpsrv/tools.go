@@ -31,6 +31,21 @@ type fwTestArgs struct {
 	Hosts []string `json:"hosts,omitempty" jsonschema:"hosts or URLs to try from inside the org; Anthropic, GitHub and example.com when empty"`
 }
 
+type asksArgs struct {
+	Org string `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
+	All bool   `json:"all,omitempty" jsonschema:"every open ask, not only the first five"`
+}
+
+type answerArgs struct {
+	Org    string `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
+	ID     string `json:"id" jsonschema:"the ask's id, as firewall_asks gives it"`
+	Answer string `json:"answer" jsonschema:"once, always or deny"`
+}
+
+func (a answerArgs) auditArgs() map[string]any {
+	return map[string]any{"org": a.Org, "id": a.ID, "answer": a.Answer}
+}
+
 type fwEditArgs struct {
 	Org     string   `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
 	Entries []string `json:"entries" jsonschema:"allowlist entries: a domain (which covers every name under it), an IPv4 address or range, or an @preset (narrow also takes @provider: the model provider's hosts)"`
@@ -167,6 +182,36 @@ func (s *server) tools() {
 			}
 			return ops.GetFirewall(ctx, b, o)
 		})
+	add(s, "firewall_asks", "fw", "asks", "What an org's firewall refused, or was asked to open by a caller that may not, and its owner hasn't answered yet: at most five unless `all`. Each has the host, how often it was refused, what to look at before allowing it, and a question in words. Only the owner answers.",
+		func(ctx context.Context, c *call, in asksArgs) (ops.Asks, error) {
+			b, o, err := c.at(ctx, in.Org)
+			if err != nil {
+				return ops.Asks{}, err
+			}
+			return ops.GetAsks(ctx, b, o, in.All)
+		})
+	addQuery(s, "asks_all", "The open asks of every org on this machine that has one, or whose refusals aren't being recorded (firewall_asks, for all of them).",
+		func(ctx context.Context, c *call, _ struct{}) (ops.OrgAsks, error) {
+			return ops.GetAllAsks(ctx, c.app)
+		})
+	add(s, "firewall_answer", "fw", "answer", "Answer an ask: `once` allows its host for an hour, `always` adds it to the allowlist, `deny` keeps it blocked and never asks again.",
+		func(ctx context.Context, c *call, in answerArgs) (FirewallChanged, error) {
+			b, o, err := c.at(ctx, in.Org)
+			if err != nil {
+				return FirewallChanged{}, err
+			}
+			if in.ID == "" || in.Answer == "" {
+				return FirewallChanged{}, errors.New("id and answer are required")
+			}
+			if err := flagLike("id", in.ID); err != nil {
+				return FirewallChanged{}, err
+			}
+			if err := b.Fw(ctx, o, []string{"answer", in.ID, in.Answer}); err != nil {
+				return FirewallChanged{Output: c.output()}, err
+			}
+			fw, err := ops.GetFirewall(ctx, b, o)
+			return FirewallChanged{Output: c.output(), Firewall: fw}, err
+		})
 	add(s, "firewall_presets", "fw", "presets", "The firewall's @presets and the hosts each one allows.",
 		func(ctx context.Context, c *call, in orgArg) (ops.Presets, error) {
 			b, o, err := c.at(ctx, in.Org)
@@ -231,7 +276,7 @@ func (s *server) tools() {
 		})
 
 	// --- writing (--allow-writes) --------------------------------------------------------------
-	add(s, "firewall_allow", "fw", "allow", "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts.",
+	add(s, "firewall_allow", "fw", "allow", "Add entries to an org's egress allowlist. Applied live in a running org; nothing restarts. Widening is the owner's: without the admin scope (every MCP caller) nothing is changed, the call fails saying so, and the owner is asked (firewall_asks). Only an exact host name or a single address can be asked for: a wildcard, a preset, a range or a public or shared domain (such as github.io) is refused and nothing is asked.",
 		func(ctx context.Context, c *call, in fwEditArgs) (FirewallChanged, error) {
 			return c.fwEdit(ctx, "allow", in)
 		})

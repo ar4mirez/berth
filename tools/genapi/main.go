@@ -60,6 +60,8 @@ func Source() ([]byte, error) {
 				switch a.Type.Kind() {
 				case reflect.Slice:
 					query = append(query, fmt.Sprintf("if len(%[1]s) > 0 {\n\t\tq.Set(%[2]q, strings.Join(%[1]s, \",\"))\n\t}", name, a.Name))
+				case reflect.Bool:
+					query = append(query, fmt.Sprintf("if %[1]s {\n\t\tq.Set(%[2]q, \"true\")\n\t}", name, a.Name))
 				case reflect.Int:
 					query = append(query, fmt.Sprintf("if %[1]s != 0 {\n\t\tq.Set(%[2]q, strconv.Itoa(%[1]s))\n\t}", name, a.Name))
 				default:

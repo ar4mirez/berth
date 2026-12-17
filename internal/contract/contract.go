@@ -34,6 +34,11 @@ const (
 	// init-firewall.sh takes the registries the mirror serves off the allowlist, and entrypoint.sh
 	// points the package clients at it.
 	MirrorFile = Config + "/mirror"
+	// What the owner answered to what the firewall refused (`berth fw <org> answer`), and what was
+	// asked to be allowed by someone who may not allow it. All are the host's to write.
+	FirewallOnce     = Config + "/firewall.once"     // "<expiry> <entry>": init-firewall.sh, berth-asks
+	FirewallDeny     = Config + "/firewall.deny"     // one entry per line, never asked again: berth-asks
+	FirewallRequests = Config + "/firewall.requests" // "<time> <entry>": berth-asks
 	// SetupScript is a profile's setup (berth init --profile): entrypoint.sh runs it as node at start.
 	SetupScript = Config + "/setup.sh"
 )
@@ -57,6 +62,8 @@ const (
 	Credentials      = ClaudeDir + "/.credentials.json"  // Claude Code's full login ($CLAUDE_CONFIG_DIR)
 	SetupLog         = "/run/berth-setup.log"            // entrypoint.sh: the setup script's output
 	FirewallScript   = "init-firewall.sh"                // on PATH: `apply` (the default), `narrow`, `unnarrow` and `presets`
+	AsksFile         = "/run/berth-asks/asks.jsonl"      // berth-asks record: what the firewall refused
+	AsksScript       = "berth-asks"                      // on PATH: the recorder, the agent's view and its hook
 	SecretDrop       = "berth-secret-drop"               // on PATH: --list and --show KEY, for `env accept` (#10)
 	RemoteRetry      = "/run/rc-retry"                   // rc-supervisor.sh: created to end its wait now (#7)
 	// MirrorEnvScript points the package clients at the mirror (POSIX sh, sourced).

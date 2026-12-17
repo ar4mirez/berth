@@ -57,6 +57,14 @@ fi
 /usr/local/bin/init-firewall.sh apply || [ $? -eq 3 ]
 ( while sleep 300; do /usr/local/bin/init-firewall.sh apply >/dev/null || true; done ) &
 
+# --- Asks: what the firewall refuses is recorded for the org's owner to answer on the host -------
+# Root's, in a directory only root writes, so the session asking can't write its own question. The
+# blocks don't depend on it: with it down, refusals are only not recorded, and berth says so.
+( while true; do
+    /usr/local/bin/node /usr/local/bin/berth-asks record || true
+    sleep 5
+  done ) &
+
 # --- Env snapshot for SSH sessions (they don't inherit container env) --------
 : > /etc/claude-env/env
 for v in ORG CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GH_TOKEN CLAUDE_CONFIG_DIR \

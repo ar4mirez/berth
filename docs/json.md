@@ -71,6 +71,8 @@ from it; a field that may be `null` says so.
 | `berth.firewall/v1` | `fw show <org>` | [`firewall.v1.json`](schemas/firewall.v1.json) |
 | `berth.firewall-presets/v1` | `fw presets <org>` | [`firewall-presets.v1.json`](schemas/firewall-presets.v1.json) |
 | `berth.firewall-test/v1` | `fw test <org> [host...]` | [`firewall-test.v1.json`](schemas/firewall-test.v1.json) |
+| `berth.firewall-asks/v1` | `fw asks <org>` | [`firewall-asks.v1.json`](schemas/firewall-asks.v1.json) |
+| `berth.asks/v1` | `GET /v1/asks` (the API, not a command) | [`asks.v1.json`](schemas/asks.v1.json) |
 | `berth.repos/v1` | `repo ls <org>` | [`repos.v1.json`](schemas/repos.v1.json) |
 | `berth.repo-audit/v1` | `repo audit <org>` | [`repo-audit.v1.json`](schemas/repo-audit.v1.json) |
 | `berth.repo-policy/v1` | `repo policy <org>` | [`repo-policy.v1.json`](schemas/repo-policy.v1.json) |
@@ -452,6 +454,50 @@ One managed checkout, as it was set: the fields of a `checkouts[]` entry but `ac
 ```
 
 Each `url` is tried from inside the running container; a bare host is tried over `https`.
+
+## `berth.firewall-asks/v1`: `fw asks <org>`
+
+What the firewall refused, or was asked to open by a caller that may not widen it, and the owner hasn't answered ([asks](guides/firewall.md#asks)). `GET /v1/orgs/{org}/firewall/asks` returns the same document. It is what a tool that puts the question to the owner reads: `question` is ready to show, `flags` are what to look at before saying yes, and the answer goes to `POST /v1/orgs/{org}/firewall/asks/{id}` as `{"answer": "once"}` with an admin token.
+
+```json
+{
+  "schema": "berth.firewall-asks/v1",
+  "org": "acme",
+  "recording": true,
+  "dropped": 0,
+  "more": 0,
+  "asks": [
+    {
+      "id": "87b8e7e9d5a4",
+      "entry": "registry.example.com",
+      "kind": "name",
+      "sources": ["refused"],
+      "ports": [],
+      "count": 3,
+      "first": "2026-12-16T14:00:00Z",
+      "last": "2026-12-16T14:02:00Z",
+      "flags": [],
+      "question": "Let acme reach registry.example.com (and every name under it)? The firewall refused it 3 times, last at 2026-12-16T14:02:00Z.",
+      "answers": ["once", "always", "deny"]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `recording` | whether refusals are being recorded in the running container: `false` means they stay blocked and nobody is asked; `null` when the org is down or it can't be told |
+| `dropped`, `more` | refusals past the recorder's limits (blocked, not asked), and open asks left out of `asks` (`?all=true` lists all) |
+| `id` | names the entry: the same host always has the same id |
+| `entry`, `kind` | what an answer allows or denies, as `firewall.txt` takes it: `name`, `address`, `range`, `preset`, or `off` (the entry is `mode off`) |
+| `sources` | `refused` (the firewall refused it), `requested` (a caller that may not widen asked for it), or both |
+| `ports`, `count`, `first`, `last` | the ports of refused connections (none for a refused lookup), how often, and when |
+| `flags` | warnings, each a `code` (`lookalike`, `punycode`, `random`, `uploads`, `private`, `resolver`, `broad`, `address`, `off`, `owner-only`) and a `text` |
+| `question`, `answers` | the ask in words, and what the owner can answer: `once`, `always`, `deny`. An `owner-only` ask (a refused public or shared domain, which would allow names nobody asked about) has `deny` alone; the owner allows such a domain with `berth fw allow` |
+
+## `berth.asks/v1`: `GET /v1/asks`
+
+Every org on this machine that has an open ask, or whose refusals aren't being recorded: `{ "schema": "berth.asks/v1", "orgs": [ … ] }`, each a `berth.firewall-asks/v1` document. `GET /v1/asks/follow` streams them as they open and close ([the API](api.md)).
 
 ## `berth.schedule/v1`: `backup schedule status`
 

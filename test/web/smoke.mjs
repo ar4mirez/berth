@@ -76,6 +76,9 @@ async function boot({ url, caller, token }) {
       case 'GET /v1/hosts': return json({ schema: 'berth.hosts/v1', hosts: [{ name: 'local', kind: 'local', address: '', reachable: true, engine: 'docker', docker: '29.0.0', orgs: 1, error: '' }] })
       case 'GET /v1/orgs/acme': return json({ schema: 'berth.info/v1', org: 'acme', container: 'claude-acme', state: 'running', remote_url: 'https://claude.ai/code?environment=env_x', address: '100.64.0.7', local_only: false, ssh_port: 2201, ttyd_port: 7701, user: 'node', ssh_host: 'acme', git_public_key: 'ssh-ed25519 AAAA claude-acme', tunnel: null })
       case 'GET /v1/orgs/acme/firewall': return json(firewall)
+      case 'GET /v1/orgs/acme/firewall/asks?all=true': return json({ schema: 'berth.firewall-asks/v1', org: 'acme', recording: true, dropped: 0, more: 0, asks: [
+        { id: '0123456789ab', entry: 'telemetry.example.net', kind: 'name', sources: ['refused'], ports: [], count: 3, first: '2026-12-16T10:00:00Z', last: '2026-12-16T10:05:00Z', flags: [{ code: 'random', text: 'It looks like it carries data.' }], question: 'acme was refused telemetry.example.net. Allow it?', answers: ['once', 'always', 'deny'] }] })
+      case 'POST /v1/orgs/acme/firewall/asks/0123456789ab': return sse([['result', { output: 'Denied', firewall }]])
       case 'POST /v1/orgs/acme/firewall/allow':
         firewall = { ...firewall, entries: [...firewall.entries, ...JSON.parse(init.body).entries] }
         return sse([['result', { output: 'Allowed files.example.com', firewall }]])
@@ -148,6 +151,17 @@ async function boot({ url, caller, token }) {
   assert.match(t.$('#job-title').textContent, /berth fw allow acme files\.example\.com @go/)
   await t.click(t.button('Close'))
   assert.deepEqual(rows(), ['mode on', '@python', 'pypi.org', 'files.example.com', '@go'])
+
+  // What the firewall refused is asked here, and an answer is confirmed first.
+  const answered = () => t.calls.filter((c) => c.path.endsWith('/firewall/asks/0123456789ab'))
+  assert.match(t.$('ul.asks').textContent, /telemetry\.example\.net\s+refused 3x/)
+  assert.match(t.$('ul.asks').textContent, /It looks like it carries data\./)
+  await t.click(t.button('Deny', t.$('ul.asks')))
+  assert.equal(answered().length, 0, 'an answer asked before running')
+  assert.match(t.$('#dialog-title').textContent, /berth fw answer acme 0123456789ab deny/)
+  await t.submit(t.button('Run it').closest('form'))
+  assert.deepEqual(answered()[0].body, { answer: 'deny' })
+  await t.click(t.button('Close'))
 
   // A restart runs only with the org's name typed.
   await t.click(t.button('Restart'))
