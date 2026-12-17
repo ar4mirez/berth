@@ -362,6 +362,10 @@ func question(org string, a *Ask) string {
 	if slices.Contains(a.Sources, "requested") {
 		why = append(why, "a caller that may not widen the firewall asked for it")
 	}
+	if !slices.Contains(a.Answers, "always") {
+		return fmt.Sprintf("%s can't be allowed as an ask, only denied: it would allow names nobody asked about. %s. To allow it, the owner adds it directly with %s fw %s allow %s.",
+			a.Entry, capitalized(strings.Join(why, "; ")), Tool, org, a.Entry)
+	}
 	return fmt.Sprintf("Let %s reach %s? %s.", org, what, capitalized(strings.Join(why, "; ")))
 }
 

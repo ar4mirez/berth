@@ -146,6 +146,18 @@ func TestBerthAsks(t *testing.T) {
 				t.Errorf("no %q in:\n%s%s", want, r.Stdout, r.Stderr)
 			}
 		}
+		r = run(t, Berth(berthBin), Scenario{Args: []string{"--output", "json", "fw", "acme", "asks"}, Files: owned, Rules: shared})
+		var doc ops.Asks
+		if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil || len(doc.Asks) != 2 {
+			t.Fatalf("%v: %s%s", err, r.Stdout, r.Stderr)
+		}
+		for _, q := range doc.Asks {
+			if strings.Join(q.Answers, ",") != "deny" || strings.HasPrefix(q.Question, "Let ") ||
+				!strings.Contains(q.Question, "can't be allowed as an ask, only denied") || !strings.Contains(q.Question, "refused it 2 times") ||
+				!strings.Contains(q.Question, "fw acme allow "+q.Entry) {
+				t.Errorf("%s: answers %v, question %q", q.Entry, q.Answers, q.Question)
+			}
+		}
 		for _, h := range []string{"co.uk", "compute.amazonaws.com"} {
 			for _, a := range []string{"once", "always"} {
 				r := answer(t, owned, shared, h, a)

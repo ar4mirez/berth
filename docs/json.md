@@ -492,7 +492,8 @@ What the firewall refused, or was asked to open by a caller that may not widen i
 | `entry`, `kind` | what an answer allows or denies, as `firewall.txt` takes it: `name`, `address`, `range`, `preset`, or `off` (the entry is `mode off`) |
 | `sources` | `refused` (the firewall refused it), `requested` (a caller that may not widen asked for it), or both |
 | `ports`, `count`, `first`, `last` | the ports of refused connections (none for a refused lookup), how often, and when |
-| `flags` | warnings, each a `code` (`lookalike`, `punycode`, `random`, `uploads`, `private`, `resolver`, `broad`, `address`, `off`) and a `text` |
+| `flags` | warnings, each a `code` (`lookalike`, `punycode`, `random`, `uploads`, `private`, `resolver`, `broad`, `address`, `off`, `owner-only`) and a `text` |
+| `question`, `answers` | the ask in words, and what the owner can answer: `once`, `always`, `deny`. An `owner-only` ask (a refused public or shared domain, which would allow names nobody asked about) has `deny` alone; the owner allows such a domain with `berth fw allow` |
 
 ## `berth.asks/v1`: `GET /v1/asks`
 
