@@ -38,6 +38,7 @@ ONCE_ACTIVE=/run/berth-firewall.once       # the once entries in force at the la
 ONCE_MARKED=/run/berth-firewall.marked     # there once a "mode off" answered once has marked connections
 ONCE_MARK=0x62                             # their mark
 EFFECTIVE=/run/berth-firewall.effective    # what is in force, for berth-asks
+GITHUB_RANGES=/run/berth-github.ranges     # GitHub's published ranges, as last fetched
 
 # Always allowed: GitHub, npm, and the model provider's endpoints (Anthropic's unless the file has a
 # `provider` line, which `berth org create --profile` writes). A name must be listed to resolve, so
@@ -560,10 +561,16 @@ elif [ -z "$dns_ok" ]; then into="$SET"
 fi
 if [ -n "$dns_ok" ]; then
   if [ -z "$narrowed" ]; then
-    if meta=$(curl -fsS --max-time 10 https://api.github.com/meta); then
-      echo "$meta" | jq -r '(.web + .api + .git)[]' | grep -v ':' | while read -r c; do ipset add -exist "$into" "$c"; done
+    # A fetch that fails (GitHub limits it by address) keeps the ranges fetched last, as no DNS
+    # keeps the addresses already allowed: a refresh doesn't shrink the allowlist over it.
+    if meta=$(curl -fsS --max-time 10 https://api.github.com/meta) \
+      && ranges=$(jq -r '(.web + .api + .git)[]' <<<"$meta" | grep -v ':') && [ -n "$ranges" ]; then
+      printf '%s\n' "$ranges" > "$GITHUB_RANGES.new" && mv -f "$GITHUB_RANGES.new" "$GITHUB_RANGES"
     else
       echo "firewall: WARNING could not fetch GitHub ranges" >&2
+    fi
+    if [ -s "$GITHUB_RANGES" ]; then
+      while read -r c; do ipset add -exist "$into" "$c"; done < "$GITHUB_RANGES"
     fi
   fi
   for e in "${ips[@]}"; do
