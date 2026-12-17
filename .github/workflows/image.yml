@@ -425,6 +425,7 @@ jobs:
           cfg=$(mktemp -d); printf 'hello git@github.com:octocat/Hello-World.git\n' > "$cfg/repos.txt"; chmod -R a+rX "$cfg"
           docker run --rm -v "$cfg:/config:ro" --entrypoint bash berth-image-ci -c '
             set -euo pipefail
+            unset HTTPS_PROXY https_proxy  # no firewall here, so no egress proxy: git connects direct
             mkdir -p /etc/claude-env; echo t-ci > /etc/claude-env/org
             n() { runuser -u node -- "$@"; }
             refused() {  # refused <url>: git must not connect, and the guard says why
@@ -535,7 +536,8 @@ jobs:
           printf 'http://mirror.berth.internal:8080\n' > "$cfg/mirror"
           chmod 644 "$cfg"/*
           mounts=(-v "$(go env GOROOT):/opt/go:ro" -v "$tools/pkg/bin:/opt/uv:ro" -v "$work:/work" -v "$PWD/test/image/mirror_client.sh:/mirror_client.sh:ro")
-          docker run --rm -u node -e GITHUB_TOKEN "${mounts[@]}" --entrypoint bash berth-image-ci /mirror_client.sh baseline
+          # No firewall and no egress proxy here: the registries are reached direct.
+          docker run --rm -u node -e GITHUB_TOKEN "${mounts[@]}" --entrypoint env berth-image-ci -u HTTPS_PROXY -u https_proxy bash /mirror_client.sh baseline
 
           docker network create berth-mirror-ci >/dev/null
           # The mirror as berth makes it (internal/app/mirror.go), on the default network.
