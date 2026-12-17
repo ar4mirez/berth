@@ -56,6 +56,9 @@ fi
 # 3 is "applied, but it had to skip something" (#104): the org still starts, and says so in its logs.
 /usr/local/bin/init-firewall.sh apply || [ $? -eq 3 ]
 ( while sleep 300; do /usr/local/bin/init-firewall.sh apply >/dev/null || true; done ) &
+# The egress proxy is what a session reaches the network through: when it stops, nothing gets out
+# until it is back, so it is looked at every few seconds (and the status says when it isn't there).
+( while sleep 5; do /usr/local/bin/init-firewall.sh proxy >/dev/null 2>&1 || true; done ) &
 
 # --- Asks: what the firewall refuses is recorded for the org's owner to answer on the host -------
 # Root's, in a directory only root writes, so the session asking can't write its own question. The
@@ -68,7 +71,8 @@ fi
 # --- Env snapshot for SSH sessions (they don't inherit container env) --------
 : > /etc/claude-env/env
 for v in ORG CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY GH_TOKEN CLAUDE_CONFIG_DIR \
-         DISABLE_AUTOUPDATER LANG ANTHROPIC_MODEL REPO_POLICY BERTH_CREDENTIALS ${CCENV_ENV_KEYS:-}; do   # + custom: berth env set <org>
+         DISABLE_AUTOUPDATER LANG ANTHROPIC_MODEL REPO_POLICY BERTH_CREDENTIALS \
+         HTTPS_PROXY https_proxy NO_PROXY no_proxy NODE_USE_ENV_PROXY ${CCENV_ENV_KEYS:-}; do   # + custom: berth env set <org>
   [ -n "${!v:-}" ] && printf '%s=%q\n' "$v" "${!v}" >> /etc/claude-env/env
 done
 chown root:node /etc/claude-env/env && chmod 640 /etc/claude-env/env
@@ -124,10 +128,10 @@ node_default "$CFG/.claude.json" sh -ec '
 if [ -s /etc/claude-env/mirror ]; then
   mirror=$(head -n 1 /etc/claude-env/mirror)
   for _ in $(seq 1 30); do
-    ! curl -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 || break
+    ! curl --noproxy '*' -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 || break
     sleep 1
   done
-  curl -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 \
+  curl --noproxy '*' -fsS --max-time 2 "$mirror/healthz" >/dev/null 2>&1 \
     || echo "mirror: WARNING $mirror doesn't answer: package installs fail until it does" >&2
 fi
 

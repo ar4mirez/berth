@@ -15,6 +15,8 @@ same thing. So does a service on the host, or on the org's network, that is no l
 5. **Still unsure?** `berth fw off acme`, then retry, tells you whether the firewall is the cause. Turn it back on
    after (`berth fw on acme`).
 
+6. **A proxy error?** `CONNECT tunnel failed, response 403` is the [egress proxy](guides/firewall.md#the-egress-proxy) refusing the host, the same as a refused lookup. A tool that ignores `HTTPS_PROXY` (Java, for one) or uses plain `http://` to a listed name has no route at all. If `berth fw show acme` says `egress proxy down`, nothing leaves by name until the proxy runs again: it is restarted every few seconds, and `berth restart acme` (which stops the work in the org) recreates it if it doesn't come back.
+
 See [The firewall](guides/firewall.md).
 
 ## Nothing resolves

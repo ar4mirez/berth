@@ -4,6 +4,7 @@
 #   init-firewall.sh narrow <entry>...   replace the allowlist with these, and apply (below)
 #   init-firewall.sh unnarrow            clear the narrow list, and apply firewall.txt again
 #   init-firewall.sh presets             list available @presets
+#   init-firewall.sh proxy               (entrypoint.sh) start the egress proxy if it isn't running
 # File format: one entry per line. `mode on|off`, a domain (or `*.domain`), an IPv4 address or range,
 # or `@preset`. An entry that is none of these is skipped with a warning, and the rest still applies
 # (#104). For an org in mirror mode (/config/mirror, which the host writes: docs/guides/mirror.md),
@@ -16,6 +17,15 @@
 # until it expires, and the next apply after that (the 5-minute refresh at the latest) drops it and
 # cuts the connections it let through. What is refused is recorded for the owner to be asked about
 # (berth-asks): the refused lookups, and here the addresses refused to a connection made by address.
+#
+# What a session reaches goes through the egress proxy (berth-egress-proxy, docs/guides/firewall.md):
+# node's own connections are refused except to the addresses the owner listed by address and to the
+# package mirror, and the proxy (its own user, berth-proxy) and root (the git guard's SSH, this
+# script's own fetches) may reach what the allowlist's names resolve to. The proxy decides from
+# /run/berth-egress.policy, which this writes from the same lists as the rules: the allowlist, what
+# was allowed once (with its expiry), the narrow list and what the owner denied. It is started here,
+# kept up by `init-firewall.sh proxy` (entrypoint.sh, every few seconds), and when it isn't
+# running nothing gets out: the status says `egress proxy down`.
 #
 # A narrow list (`berth fw <org> narrow`) stands in for firewall.txt until it is cleared: what is
 # allowed is the list's entries, nothing else, not even GitHub, npm or the model provider, whatever
@@ -39,6 +49,12 @@ ONCE_MARKED=/run/berth-firewall.marked     # there once a "mode off" answered on
 ONCE_MARK=0x62                             # their mark
 EFFECTIVE=/run/berth-firewall.effective    # what is in force, for berth-asks
 GITHUB_RANGES=/run/berth-github.ranges     # GitHub's published ranges, as last fetched
+PROXY_USER=berth-proxy                     # the egress proxy's user (Dockerfile): the rules tell it from node by uid
+PROXY_POLICY=/run/berth-egress.policy      # what it allows, written below; root's, so a session can't change it
+PROXY_PIDFILE=/run/berth-egress.pid
+PROXY_LISTEN=127.0.0.1:3128                # where sessions are told to go (HTTPS_PROXY, the Dockerfile)
+STATUS_PARTS=/run/berth-firewall.status.parts   # the status, without the proxy's part of it
+DNS_LOG=/var/log/berth                     # root's alone: what dnsmasq refused, and the proxy's own output
 
 # Always allowed: GitHub, npm, and the model provider's endpoints (Anthropic's unless the file has a
 # `provider` line, which `berth org create --profile` writes). A name must be listed to resolve, so
@@ -128,10 +144,83 @@ narrow_entry() {
     *) [[ "$1" =~ $IP_RE || "$1" =~ $NAME_RE ]] ;;
   esac
 }
-usage() { echo "usage: init-firewall.sh [apply | narrow <entry>... | unnarrow | presets]" >&2; exit 2; }
+# --- The egress proxy -------------------------------------------------------------------------------
+# proc_ours: whether /proc is this pid namespace's own. It isn't in a container nested in another
+# (rootless Podman in a container): /proc then lists the outer one's processes, under other pids,
+# and says nothing about a pid of ours.
+proc_ours() { local p; read -r p _ < /proc/self/stat 2>/dev/null && [ "$p" = "$BASHPID" ]; }
+# proxy_pid: the running proxy's pid, or nothing. A pid file can outlive its process, and the pid be
+# another process's by then: it counts only while that process is the proxy.
+proxy_pid() {
+  local pid; pid=$(cat "$PROXY_PIDFILE" 2>/dev/null) || return 1
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  if proc_ours; then
+    { tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q 'berth-egress-proxy' && echo "$pid"; } 2>/dev/null
+  else
+    kill -0 "$pid" 2>/dev/null && echo "$pid"
+  fi
+}
+# proxy_health: "ok <generation of the policy it has>" from the proxy's own port. A listener a
+# session put there says nothing about the proxy: proxy_pid decides whether it runs.
+proxy_health() { curl --noproxy '*' -fsS --max-time 2 "http://$PROXY_LISTEN/healthz" 2>/dev/null; }
+proxy_stop() {
+  local pid; pid=$(proxy_pid) || return 0
+  kill "$pid" 2>/dev/null || true
+  for _ in $(seq 1 30); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+  kill -9 "$pid" 2>/dev/null || true
+}
+# proxy_start: start the proxy and wait until it answers. It runs as its own user, with nothing of
+# this environment (the org's tokens are in it), in its own session and with none of the caller's
+# files, so `docker exec … apply` ends and the apply lock (9) isn't kept.
+proxy_start() {
+  local pid uid
+  uid=$(id -u "$PROXY_USER") || return 1
+  install -d -m 700 "$DNS_LOG"
+  rm -f "$PROXY_PIDFILE"
+  ( exec 9>&- </dev/null >/dev/null 2>>"$DNS_LOG/egress-proxy.log"
+    exec setsid setpriv --reuid="$uid" --regid="$uid" --clear-groups --no-new-privs \
+      env -i PATH=/usr/local/bin:/usr/bin:/bin /usr/local/bin/node /usr/local/bin/berth-egress-proxy ) &
+  pid=$!
+  echo "$pid" > "$PROXY_PIDFILE"
+  for _ in $(seq 1 50); do
+    kill -0 "$pid" 2>/dev/null || break
+    case "$(proxy_health || true)" in "ok "*) return 0 ;; esac
+    sleep 0.1
+  done
+  return 1
+}
+# proxy_ensure [quick]: the proxy runs and has the policy in the file (quick: runs and answers); sets
+# proxy_down when it can't.
+proxy_down=""
+proxy_ensure() {
+  local pid want
+  proxy_down=""
+  [ -f "$PROXY_POLICY" ] || { proxy_down="egress proxy has no policy"; proxy_stop; return 0; }
+  want=$(head -n 1 "$PROXY_POLICY" | sed -n 's/^# berth egress policy v1 //p')
+  if pid=$(proxy_pid); then
+    if [ "${1:-}" = quick ]; then
+      case "$(proxy_health || true)" in "ok "*) return 0 ;; esac
+    else
+      # It reloads on SIGHUP, and on its own within a second; the generation says it has.
+      kill -HUP "$pid" 2>/dev/null || true
+      for _ in $(seq 1 30); do
+        [ "$(proxy_health || true)" != "ok $want" ] || return 0
+        sleep 0.1
+      done
+    fi
+    echo "firewall: WARNING the egress proxy did not answer or take its policy; restarting it" >&2
+    proxy_stop
+  fi
+  if proxy_start && [ "$(proxy_health || true)" = "ok $want" ]; then return 0; fi
+  proxy_down="egress proxy down"
+  echo "firewall: WARNING the egress proxy isn't running: nothing can leave this container until it is" >&2
+  tail -n 5 "$DNS_LOG/egress-proxy.log" 2>/dev/null | sed 's/^/firewall:   /' >&2 || true
+  return 0
+}
+usage() { echo "usage: init-firewall.sh [apply | narrow <entry>... | unnarrow | presets | proxy]" >&2; exit 2; }
 cmd="${1:-apply}"; [ $# -eq 0 ] || shift
 case "$cmd" in
-  apply|unnarrow) [ $# -eq 0 ] || usage ;;
+  apply|unnarrow|proxy) [ $# -eq 0 ] || usage ;;
   narrow)
     [ $# -gt 0 ] || usage
     # All or nothing: a list with an entry that can't be used changes nothing.
@@ -140,6 +229,21 @@ case "$cmd" in
     done ;;
   *) usage ;;
 esac
+
+# `proxy`: what entrypoint.sh runs every few seconds. It leaves an apply that is running to it (the
+# apply starts the proxy itself), and starts the proxy again when it has stopped, then says so in
+# the status, or takes that back.
+if [ "$cmd" = proxy ]; then
+  exec 9>/run/firewall.lock
+  flock -n 9 || exit 0
+  [ -f "$PROXY_POLICY" ] && [ -f "$STATUS_PARTS" ] || exit 0
+  proxy_ensure quick
+  { read -r phead; read -r problems; } < "$STATUS_PARTS" || true
+  [ -z "$proxy_down" ] || problems+="${problems:+, }$proxy_down"
+  # Not while a narrow or an unnarrow is half done: its own status stays until it finishes.
+  grep -q 'not applied yet' "$STATUS" 2>/dev/null || echo "$phead${problems:+ ($problems)}" > "$STATUS"
+  exit 0
+fi
 
 # One apply at a time (#149). A change from the host can arrive while the container's own refresh
 # runs (entrypoint.sh), and two runs rebuilding the sets and restarting dnsmasq at once leave
@@ -216,17 +320,23 @@ fi
 [ -n "$narrowed" ] || entries+=" $provider"
 # What the owner allowed for a while, and hasn't expired. A narrow list stands in for it too. A
 # line that can't be used allows nothing.
-once=""; once_hosts=""; once_off=""
+once=""; once_hosts=""; once_off=""; once_off_until=0
+declare -A once_until=()    # each host a once entry allows: until when (the latest, if two do)
+until_of() {                 # until_of <expiry> <host>...
+  local u=$1 h; shift
+  for h in "$@"; do [ "${once_until[$h]:-0}" -ge "$u" ] || once_until[$h]=$u; done
+}
 if [ -z "$narrowed" ] && [ -f "$ONCE_CONF" ]; then
   now=$(date +%s)
   while read -r expiry entry || [ -n "$expiry" ]; do
     [[ "$expiry" =~ ^[0-9]{1,11}$ ]] && [ "$expiry" -gt "$now" ] || continue
     case "$entry" in
-      "mode off") [ "$mode" = off ] || once_off=1; mode=off ;;
+      "mode off") [ "$mode" = off ] || once_off=1; mode=off
+                  [ "$once_off_until" -ge "$expiry" ] || once_off_until=$expiry ;;
       @*) p="${entry#@}"; [[ "$p" =~ ^[a-z0-9_-]+$ ]] && [ -n "${PRESETS[$p]:-}" ] || continue
-          once_hosts+=" ${PRESETS[$p]}" ;;
+          once_hosts+=" ${PRESETS[$p]}"; until_of "$expiry" ${PRESETS[$p]} ;;
       *) [[ "$entry" =~ $IP_RE || "$entry" =~ $NAME_RE ]] || continue
-         once_hosts+=" $entry" ;;
+         once_hosts+=" $entry"; until_of "$expiry" "$entry" ;;
     esac
     once+="$entry"$'\n'
   done < "$ONCE_CONF"
@@ -275,7 +385,6 @@ PROBE=github.com
 UPSTREAM=/run/resolv.conf.upstream
 [ -f "$UPSTREAM" ] || cp /etc/resolv.conf "$UPSTREAM"
 DNS_USER=berth-dns                  # dnsmasq's user (Dockerfile): the rules tell it from node by uid
-DNS_LOG=/var/log/berth              # root's alone
 REFUSED=$DNS_LOG/dns-refused.log    # one "<time> <type> <name>" per refused lookup
 # dns_upstreams: the resolvers this container's DNS traffic goes to, one per line: the upstream
 # file's nameservers, then Docker's ExtServers, which it writes as "[1.2.3.4 host(5.6.7.8) fd00::1]".
@@ -323,17 +432,14 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
       fi
     done
     for e in "$@"; do
-      if [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns"
+      if [ "${e#\*.}" = "$MIRROR_NAME" ]; then echo "ipset=/$MIRROR_NAME/allowed-mirror"   # node reaches it directly
+      elif [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns"
       else echo "ipset=/${e#\*.}/$DNS_SET"
       fi
     done
   } > "$f"
 }
 dns_ok() { dnsmasq --test --conf-file="$1" >/dev/null 2>&1; }
-# proc_ours: whether /proc is this pid namespace's own. It isn't in a container nested in another
-# (rootless Podman in a container): /proc then lists the outer one's processes, under other pids,
-# and says nothing about a pid of ours.
-proc_ours() { local p; read -r p _ < /proc/self/stat 2>/dev/null && [ "$p" = "$BASHPID" ]; }
 # dns_pid: the running dnsmasq's pid, or nothing. A pid file can outlive its process, and the pid
 # be another process's by then: it counts only while that process is dnsmasq.
 dns_pid() {
@@ -406,6 +512,7 @@ dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point
   local conf=/run/berth-dnsmasq.conf new=/run/berth-dnsmasq.conf.new e ok=()
   ipset create -exist "$DNS_SET" hash:ip timeout 3600
   ipset create -exist allowed-once-dns hash:ip timeout 3600
+  ipset create -exist allowed-mirror hash:ip timeout 3600
   # dnsmasq checks the config before it replaces the running one: a config it refuses must never
   # leave the container without a resolver (#104).
   dns_conf "$new" "$@"
@@ -459,6 +566,7 @@ if [ -n "$narrowed" ] && ! cmp -s "$NARROW" "$NARROW_BUILT"; then
   dns_stop
   rm -f /run/berth-dnsmasq.conf
   ipset flush allowed-narrow-dns 2>/dev/null || true
+  ipset flush allowed-mirror 2>/dev/null || true
 fi
 # A once entry that was in force and no longer is, and isn't in the allowlist either: its addresses
 # are remembered, so that the connections it let through are cut below, and its sets emptied.
@@ -484,6 +592,42 @@ fi
 
 dns_setup "${domains[@]}" "${once_domains[@]}"
 
+# --- The egress proxy's policy ----------------------------------------------------------------------
+# What the proxy decides by, from the same lists as the rules below: the allowlist (or the narrow
+# list), what was allowed once and until when, and what the owner denied. Written whole and moved
+# into place. Without it the proxy allows nothing.
+DENY_CONF=/config/firewall.deny
+write_policy() {
+  local e l
+  {
+    echo "# berth egress policy v1 $(date +%s%N)"
+    if [ -n "$narrowed" ]; then echo "mode narrowed"
+    elif [ "$mode" = off ]; then
+      if [ -n "$once_off" ]; then echo "mode off $once_off_until"; else echo "mode off"; fi
+    else echo "mode on"
+    fi
+    for e in "${domains[@]}"; do
+      case " ${skipped[*]} " in *" $e "*) continue ;; esac
+      echo "name ${e#\*.}"
+    done
+    for e in "${once_domains[@]}"; do echo "name ${e#\*.} ${once_until[$e]:-1}"; done
+    for e in "${ips[@]}"; do
+      case " ${skipped[*]} " in *" $e "*) continue ;; esac
+      echo "ip $e"
+    done
+    for e in "${once_ips[@]}"; do echo "ip $e ${once_until[$e]:-1}"; done
+    # A denial holds whatever else allows the name, but a narrow list is the owner's own list.
+    if [ -z "$narrowed" ] && [ -f "$DENY_CONF" ]; then
+      while read -r l || [ -n "$l" ]; do
+        l="${l%%#*}"; l="$(echo "$l" | xargs)"
+        [[ "$l" =~ $NAME_RE ]] && ! [[ "$l" =~ $IP_RE ]] && echo "deny ${l#\*.}" || true
+      done < "$DENY_CONF"
+    fi
+  } > "$PROXY_POLICY.new" && chmod 644 "$PROXY_POLICY.new" && mv -f "$PROXY_POLICY.new" "$PROXY_POLICY"
+}
+if ! write_policy; then rm -f "$PROXY_POLICY" "$PROXY_POLICY.new"; echo "firewall: WARNING could not write the egress proxy's policy: nothing is allowed through it" >&2; fi
+proxy_ensure
+
 # in_force: what is in force, for berth-asks, which forgets a refusal once its host is allowed and
 # records none while the firewall is narrowed.
 record=""
@@ -492,6 +636,7 @@ in_force() {
   [ -z "$narrowed" ] || state=narrowed
   {
     echo "mode $state"
+    [ -z "$proxy_down" ] && echo "proxy up" || echo "proxy down"
     [ -z "$record" ] || echo "addresses recorded"
     for e in "${domains[@]}" "${once_domains[@]}"; do echo "name $e"; done
   } > "$EFFECTIVE.new"
@@ -511,6 +656,8 @@ finish() {
     problems+="${problems:+, }DNS not answering"
     echo "firewall: WARNING DNS isn't answering: names can't be resolved in this container (resolvers: $(dns_upstreams | tr '\n' ' '))" >&2
   fi
+  printf '%s\n%s\n' "$1" "$problems" > "$STATUS_PARTS"
+  [ -z "$proxy_down" ] || problems+="${problems:+, }$proxy_down"
   echo "$1${problems:+ ($problems)}" > "$STATUS"
   in_force
   echo "firewall: $2"
@@ -563,7 +710,7 @@ if [ -n "$dns_ok" ]; then
   if [ -z "$narrowed" ]; then
     # A fetch that fails (GitHub limits it by address) keeps the ranges fetched last, as no DNS
     # keeps the addresses already allowed: a refresh doesn't shrink the allowlist over it.
-    if meta=$(curl -fsS --max-time 10 https://api.github.com/meta) \
+    if meta=$(curl --noproxy '*' -fsS --max-time 10 https://api.github.com/meta) \
       && ranges=$(jq -r '(.web + .api + .git)[]' <<<"$meta" | grep -v ':') && [ -n "$ranges" ]; then
       printf '%s\n' "$ranges" > "$GITHUB_RANGES.new" && mv -f "$GITHUB_RANGES.new" "$GITHUB_RANGES"
     else
@@ -615,6 +762,22 @@ if [ -z "$narrowed" ]; then
   if ipset create -exist berth-refused hash:ip,port timeout 3600 maxelem 256 2>/dev/null; then record=1; fi
 fi
 
+# The addresses the owner listed (and listed once) as addresses: they are open to whoever asks,
+# unlike what a name resolves to. Rebuilt whole each time, so a narrow list starts from its own.
+ipset create -exist allowed-direct hash:net
+ipset create -exist allowed-direct-new hash:net; ipset flush allowed-direct-new
+for e in "${ips[@]}"; do ipset add -exist allowed-direct-new "$e" 2>/dev/null || true; done
+if [ -z "$narrowed" ]; then
+  for e in "${once_ips[@]}"; do ipset add -exist allowed-direct-new "$e" 2>/dev/null || true; done
+fi
+ipset swap allowed-direct-new allowed-direct
+ipset destroy allowed-direct-new
+# Whether the mirror is on the list: its address is the one an org's sessions may also reach direct.
+mirror_on=""
+for e in "${domains[@]}" "${once_domains[@]}"; do
+  [ "${e#\*.}" != "$MIRROR_NAME" ] || mirror_on=1
+done
+
 # The chain is replaced in one step: there is no moment with half of it, or none.
 rules=()
 rule() { rules+=("-A CLAUDE-EGRESS $*"); }
@@ -660,7 +823,7 @@ if [ -z "$narrowed" ]; then
   [ ! -e "$ONCE_MARKED" ] || cuts+=("-m connmark --mark $ONCE_MARK")
 fi
 for cut in "${cuts[@]}"; do
-  for s in "$SET" "$DNS_SET" allowed-once allowed-once-dns; do cut+=" -m set ! --match-set $s dst"; done
+  for s in "$SET" "$DNS_SET" allowed-once allowed-once-dns allowed-direct allowed-mirror; do cut+=" -m set ! --match-set $s dst"; done
   cut+=" -m conntrack --ctstate ESTABLISHED,RELATED --ctdir ORIGINAL"
   rule "$cut -p tcp -j REJECT --reject-with tcp-reset"
   rule "$cut -j REJECT --reject-with icmp-admin-prohibited"
@@ -672,12 +835,21 @@ else
   # destination in the narrow list on every packet, however long ago it was opened.
   rule -m conntrack --ctstate ESTABLISHED,RELATED --ctdir REPLY -j ACCEPT
 fi
-rule -m set --match-set "$SET" dst -j ACCEPT
-rule -m set --match-set "$DNS_SET" dst -j ACCEPT
-if [ -z "$narrowed" ]; then
-  rule -m set --match-set allowed-once dst -j ACCEPT
-  rule -m set --match-set allowed-once-dns dst -j ACCEPT
-fi
+# What a session may reach on its own: the addresses the owner listed, and the mirror. Anything a
+# name allows is reached through the egress proxy: only its user (and root, for the git guard's SSH
+# and this script's own fetches) may connect to the addresses a name resolves to, so a program that
+# ignores HTTPS_PROXY has no route, and a name that shares an address with another can't reach it.
+rule -m set --match-set allowed-direct dst -j ACCEPT
+[ -z "$mirror_on" ] || rule -m set --match-set allowed-mirror dst -j ACCEPT
+proxy_uid=$(id -u "$PROXY_USER")
+for uid in 0 "$proxy_uid"; do
+  rule -m owner --uid-owner "$uid" -m set --match-set "$SET" dst -j ACCEPT
+  rule -m owner --uid-owner "$uid" -m set --match-set "$DNS_SET" dst -j ACCEPT
+  if [ -z "$narrowed" ]; then
+    rule -m owner --uid-owner "$uid" -m set --match-set allowed-once dst -j ACCEPT
+    rule -m owner --uid-owner "$uid" -m set --match-set allowed-once-dns dst -j ACCEPT
+  fi
+done
 # A reset ends a connection that was open at once; the ICMP error alone would leave it retrying.
 [ -z "$narrowed" ] || rule -p tcp -j REJECT --reject-with tcp-reset
 # The addresses about to be refused are noted first, except other resolvers' (port 53 and 853):

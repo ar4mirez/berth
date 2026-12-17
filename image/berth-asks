@@ -5,8 +5,10 @@
 //   berth-asks hook     (Claude Code's PostToolUse and PostToolUseFailure hook, managed settings)
 //                       tell the session what the firewall has just refused
 //
-// The recorder's two sources are root's: the lookups dnsmasq refused (init-firewall.sh), and the
-// ipset "berth-refused" of addresses a connection was refused to. So a record says only what was
+// The recorder's three sources are root's: the lookups dnsmasq refused (init-firewall.sh), the
+// ipset "berth-refused" of addresses a connection was refused to, and the CONNECTs the egress proxy
+// refused because the host isn't on the allowlist (berth-egress-proxy: a program that goes through
+// HTTPS_PROXY never looks the name up itself, so this is where its refusal is). So a record says only what was
 // measured (the host, the port, how often, when) and holds no text of the agent's. A looked-up name
 // is still the agent's choice, so only a plain hostname or IPv4 address is ever recorded.
 //
@@ -21,6 +23,7 @@ const { execFileSync } = require('child_process');
 const PATHS = {
   asks: '/run/berth-asks/asks.jsonl',          // root's, readable by all
   log: '/var/log/berth/dns-refused.log',       // init-firewall.sh: "<time> <type> <name>"
+  egress: '/var/log/berth-egress/refused.log', // berth-egress-proxy: "<time> CONNECT|DENIED <host> <port>"
   effective: '/run/berth-firewall.effective',  // init-firewall.sh: what is allowed now
   resolv: '/run/resolv.conf.upstream',         // for its search domains
   deny: '/config/firewall.deny',
@@ -37,7 +40,7 @@ const LIMITS = {
   ports: 8,
   logBytes: 1 << 20, // most of the refused log read in one pass
 };
-const SETS = ['allowed', 'allowed-dns', 'allowed-once', 'allowed-once-dns'];
+const SETS = ['allowed', 'allowed-dns', 'allowed-once', 'allowed-once-dns', 'allowed-direct'];
 
 const LABEL = '[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?';
 const NAME_RE = new RegExp(`^${LABEL}(\\.${LABEL})+$`);
@@ -82,10 +85,11 @@ const covered = (name, allowed) => allowed.some((a) => name === a || name.endsWi
 
 // effective is what init-firewall.sh last put in force.
 function effective(file) {
-  const out = { mode: '', names: [], addresses: false };
+  const out = { mode: '', names: [], addresses: false, proxy: '' };
   for (const l of lines(file)) {
     const [key, value] = l.split(' ');
     if (key === 'mode') out.mode = value;
+    else if (key === 'proxy') out.proxy = value;
     else if (key === 'name') out.names.push(value.toLowerCase().replace(/^\*\./, ''));
     else if (key === 'addresses') out.addresses = value === 'recorded';
   }
@@ -207,6 +211,8 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
   const search = searchDomains(paths.resolv);
   const { lines: refused, cursor } = newLines(paths.log, state.meta.cursor);
   state.meta.cursor = cursor;
+  const connects = paths.egress ? newLines(paths.egress, state.meta.egress) : { lines: [], cursor: null };
+  state.meta.egress = connects.cursor;
   const addresses = fw.refused();
   let inSets;
   const allowed = (ip) => (inSets ??= fw.allowed())(ip);
@@ -214,6 +220,17 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
     for (const l of refused) {
       const name = askedName(l.split(' ').slice(2).join(' '), search);
       if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
+    }
+    // "<time> CONNECT|DENIED <host> <port>": a name or an address, as the proxy was asked for it.
+    for (const l of connects.lines) {
+      const [, kind, host, port] = l.split(' ');
+      if (kind !== 'CONNECT' && kind !== 'DENIED') continue;
+      if (IP_RE.test(host || '')) {
+        if (askedAddress(host) && !allowed(host)) note(state, taken, host, 'address', Number(port) || 0, now);
+      } else {
+        const name = askedName(host || '', search);
+        if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
+      }
     }
     for (const [ip, port] of addresses) {
       if (askedAddress(ip) && !allowed(ip)) note(state, taken, ip, 'address', port, now);
@@ -269,6 +286,7 @@ function list(now, paths = PATHS) {
   const { meta, records } = load(paths.asks);
   if (eff.mode === 'off') out.push('The firewall is off: nothing is refused.');
   if (eff.mode === 'narrowed') out.push('The firewall is narrowed: only the narrow list is reachable, and nothing is asked until it is cleared.');
+  if (eff.proxy === 'down') out.push('The egress proxy is not running, so nothing can leave this container until it is back (berth fw show says so on the host).');
   if (now - meta.updated > 30) {
     out.push('Refusals are not being recorded (the recorder is not running), so the owner is not asked. Blocks still hold.',
       `Ask the user to run on the host: berth fw allow ${org} <host>`);
@@ -291,7 +309,7 @@ function list(now, paths = PATHS) {
 }
 
 // FAILURE is how a refusal shows in what a tool printed.
-const FAILURE = /could not resolve|temporary failure in name resolution|name or service not known|ENOTFOUND|EAI_AGAIN|connection refused|ECONNREFUSED|administratively prohibited|no route to host|EHOSTUNREACH|network is unreachable|ENETUNREACH|server misbehaving|no such host|failed to resolve|lookup .{1,200} on 127\.0\.0\.1/i;
+const FAILURE = /CONNECT tunnel failed|Tunnel connection failed|tunneling socket|Proxy response|proxyconnect|from proxy|egress refused|ERR_PROXY|could not resolve|temporary failure in name resolution|name or service not known|ENOTFOUND|EAI_AGAIN|connection refused|ECONNREFUSED|administratively prohibited|no route to host|EHOSTUNREACH|network is unreachable|ENETUNREACH|server misbehaving|no such host|failed to resolve|lookup .{1,200} on 127\.0\.0\.1/i;
 
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 

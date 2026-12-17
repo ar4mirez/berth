@@ -6,10 +6,10 @@ name: image
 # org.
 on:
   pull_request:
-    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", "test/image/firewall_*", ".github/workflows/image.yml"]
+    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", "test/image/firewall_*", "test/image/egress_proxy.test.js", ".github/workflows/image.yml"]
   push:
     branches: [main]
-    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", "test/image/firewall_*", ".github/workflows/image.yml"]
+    paths: ["image/**", "compose.yml", "egress/**", "cmd/berth-egress/**", "internal/mirror/**", "internal/assets/**", "test/image/mirror_client.sh", "test/image/firewall_*", "test/image/egress_proxy.test.js", ".github/workflows/image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -104,6 +104,18 @@ jobs:
             -e "PEER_IP=$peer" -e GATEWAY_PORT=8099 -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_egress.sh:/firewall_egress.sh:ro" --entrypoint bash berth-image-ci /firewall_egress.sh
           kill "$web"; docker rm -f berth-egress-peer >/dev/null; docker network rm berth-egress-ci >/dev/null
+      - name: firewall - names go through the egress proxy and only through it, and it fails closed
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); chmod 777 "$cfg"
+          docker network create berth-proxy-ci >/dev/null
+          docker run -d --name berth-proxy-peer --network berth-proxy-ci --entrypoint node berth-image-ci \
+            -e 'require("http").createServer((q, s) => s.end("peer")).listen(8000)' >/dev/null
+          peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' berth-proxy-peer)
+          docker run --rm --network berth-proxy-ci --cap-add NET_ADMIN --cap-add NET_RAW \
+            -e "PEER_IP=$peer" -v "$cfg:/config" \
+            -v "$PWD/test/image/firewall_proxy.sh:/firewall_proxy.sh:ro" --entrypoint bash berth-image-ci /firewall_proxy.sh
+          docker rm -f berth-proxy-peer >/dev/null; docker network rm berth-proxy-ci >/dev/null
       - name: firewall - a narrow list replaces the allowlist, cuts open connections, and fails closed
         run: |
           set -euo pipefail

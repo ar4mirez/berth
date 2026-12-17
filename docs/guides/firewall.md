@@ -117,6 +117,21 @@ firewall: WARNING skipped (see above): web-git-*.example.app. Remove each with: 
 
 `berth fw show acme` then shows `live: on 187 (1 skipped)`. At a container start, the same lines are in `berth logs acme`.
 
+## The egress proxy
+
+A session reaches a listed name through a proxy inside the container, and only through it. The proxy runs as its own user (`berth-proxy`) and listens on `127.0.0.1:3128`. The shell and every `docker exec` get `HTTPS_PROXY`, and Node's own `fetch` is told to use it (`NODE_USE_ENV_PROXY=1`), so `npm`, `pip`, `go`, `cargo`, `git` over HTTPS, `curl` and Claude Code need nothing set up. **This changes what the firewall protects**: before, the allowlist held the addresses a name resolved to and any program could connect to them, so a listed name that shared an address (a CDN, a cloud load balancer) opened every other name behind it. Now the rules let only the proxy (and root, for the git guard's SSH to GitHub) connect to those addresses, and the proxy decides by name.
+
+- **What the proxy allows** is what the rules allowed: the allowlist (or the [narrow list](#narrowing-for-a-while)), what an owner allowed once and until when, and not what the owner denied (`berth fw deny`: a denial wins over everything else). `mode off` lets everything through it, as before.
+- **It doesn't open the traffic.** A `CONNECT` is a tunnel, and the proxy never sees what is inside: no token, no body. It checks the one thing it can read, the server name in the TLS hello, and refuses the tunnel unless that name is the host the program asked for. A tunnel with another name, with no name, or that hides it (Encrypted Client Hello), is refused, and so is anything that isn't TLS. Without that check, a program could ask for a listed name and speak to any other host at the same address. The proxy resolves and dials the name itself, and refuses a name that points at a private or reserved address (the container's own network, the host, link-local), unless you listed that address.
+- **A program that ignores the proxy has no route.** Java and other programs that don't read `HTTPS_PROXY`, plain `http://` to a listed name, and protocols other than HTTPS and SSH to GitHub fail at once, like any blocked host. Give such a program the proxy (`-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=3128`) or use HTTPS. Addresses you listed (`172.18.0.1`, `10.20.0.0/16`) and the [package mirror](mirror.md) are reached directly, so `http://` to them works.
+- **It fails closed.** If the proxy stops, nothing leaves the container by name until it is running again: berth checks it every few seconds and starts it again. While it is down, `berth fw show` says `live: on 187 (egress proxy down)`, and `berth-asks` says so in the container.
+- **A session can't reach the proxy's user, its policy or its logs.** The policy (`/run/berth-egress.policy`) is root's and read-only to everyone else, the proxy's folder under `/var/log` is its own and root's alone, and a session can't signal the proxy or change its rules.
+- **Every request is logged** in that folder (root only, read with `docker exec claude-acme /bin/cat /var/log/berth-egress/requests.log`): time, host, port, what was decided and why. Never what was sent. A refused `CONNECT` also feeds [the asks](#asks), as a refused lookup does.
+
+Limits to know: a program that connects to a listed name and then sends a different `Host` header inside the tunnel can't be seen, as with any proxy that doesn't open TLS. Plain DNS lookups are still answered by the container's own resolver only for listed names, so a name can't be carried out in a lookup.
+
+An org that is not recreated keeps the old rules and the old address-based allowlist until its container is recreated onto an image that has the proxy.
+
 ## DNS
 
 Names resolve through a resolver inside the container (dnsmasq), and only it may ask the one Docker gave the container.
@@ -125,7 +140,7 @@ goes. Every other name is **refused** inside the container, so a lookup of an un
 to any other resolver is refused too. A program sees a refused name as one that doesn't resolve
 (`Could not resolve host`, `Temporary failure in name resolution`).
 
-- **The name has to be listed**, even when its address is already allowed. If you allow an address or a range
+- **The name has to be listed**, even when its address is already allowed (the [proxy](#the-egress-proxy) decides by name). If you allow an address or a range
   (`10.20.0.0/16`), also allow the names you use in it (`db.corp.internal`). The same goes for a name that only shares
   GitHub's addresses: GitHub's own (`github.com`, `githubusercontent.com` and what is under them) are allowed, but
   `ghcr.io` (in `@docker`) or a `github.io` site has to be listed.
