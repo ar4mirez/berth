@@ -260,8 +260,8 @@
                   <p class="hint" x-show="a.flags" x-text="a.flags"></p>
                 </div>
                 <div class="actions" x-show="server.admin">
-                  <button class="link" type="button" @click="answer(a, 'once')">Once</button>
-                  <button class="link" type="button" @click="answer(a, 'always')">Always</button>
+                  <button class="link" type="button" x-show="a.answers.includes('once')" @click="answer(a, 'once')">Once</button>
+                  <button class="link" type="button" x-show="a.answers.includes('always')" @click="answer(a, 'always')">Always</button>
                   <button class="link danger" type="button" @click="answer(a, 'deny')">Deny</button>
                 </div>
               </li>

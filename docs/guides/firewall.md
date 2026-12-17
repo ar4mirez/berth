@@ -60,6 +60,8 @@ allowed once: files.example.com, until 15:02 UTC (dropped at the next refresh, w
 | `always` | Adds it to `firewall.txt`, as `fw allow` does |
 | `deny` | Keeps it blocked and never asks again (`config/firewall.deny`). `fw allow` of the same entry takes the denial back |
 
+A refusal of something that isn't one host, such as a lookup of `co.uk` or `compute.amazonaws.com` (a public or shared domain, as [below](#who-may-widen-the-firewall)), is still listed so that you see it, with the flag `owner-only` and `deny` as its only answer: `once` and `always` are refused for it. To allow such a domain, add it yourself with `berth fw allow`.
+
 `berth fw show acme` says how many asks wait, the [dashboard](web.md) lists them on the org's Firewall tab with the three answers, and the [API](../api.md#asks) has them as documents and as an event stream. In the container, `berth-asks` shows what was refused and what became of it, and a Claude Code hook tells the session `host X refused, owner asked` right after the tool call that hit it.
 
 **What is recorded.** Refused lookups (the name), and refused connections made by address (the address and port). A record holds only what was measured: the host, the port, how often and when. No text from the program that tried, and only a plain hostname or IPv4 address. Which process or session tried is not recorded: by the time anything could ask, the socket is gone. A name the program chose can still carry data to *you*, and allowing it would carry it to whoever runs that domain, so look at the flags an ask comes with (a name that looks like it encodes data, one nearly the same as a common registry, a host anyone can receive data on, punycode, a private or public-resolver address).

@@ -20,7 +20,7 @@ const dir = process.argv[2], at = (f) => path.join(dir, f);
 const paths = { asks: at('asks.jsonl'), log: at('dns-refused.log'), effective: at('effective'), resolv: at('resolv'),
   deny: at('deny'), once: at('once'), requests: at('requests'), org: at('org'), told: dir };
 const step = JSON.parse(fs.readFileSync(0, 'utf8'));
-const fw = { refused: () => step.addresses || [], allowed: (ip) => (step.allowed || []).includes(ip) };
+const fw = { refused: () => step.addresses || [], allowed: () => (ip) => (step.allowed || []).includes(ip) };
 if (step.op === 'pass') {
   const state = asks.load(paths.asks), taken = state.taken || [];
   for (const t of step.passes) {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -244,6 +245,11 @@ func (a *App) fwAnswer(ctx context.Context, o, f string, content []byte, id, ans
 			Hint: fmt.Sprintf("%s fw %s asks --all", Tool, o)}
 	}
 	entry := found[0].Entry
+	if !slices.Contains(found[0].Answers, answer) {
+		return &ops.Error{Kind: ops.KindRefused, Code: 1,
+			Msg:  fmt.Sprintf("not changed: %s can only be denied as an ask: it allows names nobody asked about", entry),
+			Hint: fmt.Sprintf("to allow it, add it directly: %s fw %s allow %s", Tool, o, entry)}
+	}
 	apply := true
 	var said string
 	switch answer {

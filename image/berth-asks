@@ -166,6 +166,8 @@ function note(state, taken, entry, kind, port, now) {
   if (port && !r.ports.includes(port) && r.ports.length < LIMITS.ports) r.ports.push(port);
 }
 
+const ipNum = (ip) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+
 const ipset = (...args) => execFileSync('ipset', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
 
 // kernel is what the recorder asks ipset; the tests replace it.
@@ -178,8 +180,22 @@ const kernel = {
     if (hits.length) { try { ipset('flush', 'berth-refused'); } catch { /* seen again next pass */ } }
     return hits;
   },
-  allowed(ip) {
-    return SETS.some((s) => { try { ipset('test', s, ip); return true; } catch { return false; } });
+  // allowed reads the allowed sets once, and returns whether an address is in one of them.
+  allowed() {
+    const exact = new Set();
+    const nets = [];
+    for (const s of SETS) {
+      let out;
+      try { out = ipset('save', s); } catch { continue; }
+      for (const m of out.matchAll(/^add \S+ ([0-9.]+)(?:\/([0-9]+))?/gm)) {
+        const bits = m[2] === undefined ? 32 : Number(m[2]);
+        if (bits >= 32) { exact.add(m[1]); continue; }
+        const size = 2 ** (32 - bits);
+        const start = Math.floor(ipNum(m[1]) / size) * size;
+        nets.push([start, start + size]);
+      }
+    }
+    return (ip) => exact.has(ip) || nets.some(([from, to]) => ipNum(ip) >= from && ipNum(ip) < to);
   },
 };
 
@@ -192,16 +208,18 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
   const { lines: refused, cursor } = newLines(paths.log, state.meta.cursor);
   state.meta.cursor = cursor;
   const addresses = fw.refused();
+  let inSets;
+  const allowed = (ip) => (inSets ??= fw.allowed())(ip);
   if (eff.mode === 'on') {
     for (const l of refused) {
       const name = askedName(l.split(' ').slice(2).join(' '), search);
       if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
     }
     for (const [ip, port] of addresses) {
-      if (askedAddress(ip) && !fw.allowed(ip)) note(state, taken, ip, 'address', port, now);
+      if (askedAddress(ip) && !allowed(ip)) note(state, taken, ip, 'address', port, now);
     }
     for (const r of state.records.values()) {
-      if (r.kind === 'name' ? covered(r.entry, eff.names) : fw.allowed(r.entry)) state.records.delete(r.entry);
+      if (r.kind === 'name' ? covered(r.entry, eff.names) : allowed(r.entry)) state.records.delete(r.entry);
     }
   }
   state.meta.updated = now;

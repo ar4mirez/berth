@@ -134,6 +134,33 @@ func TestBerthAsks(t *testing.T) {
 		}
 	})
 
+	// A refused lookup of a public suffix (co.uk) or of a parent of the PSL's *.compute.amazonaws.com
+	// is shown, but allowing it would allow every name under it: only deny is taken.
+	t.Run("a shared domain, only denied", func(t *testing.T) {
+		shared := running("acme", recorded(askLines(0, "co.uk", "compute.amazonaws.com")),
+			Rule{Bin: "docker", Match: `cat /run/firewall\.status$`, Stdout: "on 4\n"})
+		r := run(t, Berth(berthBin), Scenario{Args: []string{"fw", "acme", "asks"}, Files: owned, Rules: shared})
+		for _, want := range []string{id("co.uk") + "  co.uk  (refused 2x", id("compute.amazonaws.com") + "  compute.amazonaws.com  (refused 2x",
+			"only denied", "fw acme allow co.uk", "fw acme allow compute.amazonaws.com"} {
+			if !strings.Contains(r.Stdout, want) {
+				t.Errorf("no %q in:\n%s%s", want, r.Stdout, r.Stderr)
+			}
+		}
+		for _, h := range []string{"co.uk", "compute.amazonaws.com"} {
+			for _, a := range []string{"once", "always"} {
+				r := answer(t, owned, shared, h, a)
+				if r.Exit == 0 || !strings.Contains(r.Stderr, "fw acme allow "+h) || !strings.Contains(treeLine(r, conf), `"mode on\npypi.org\n"`) ||
+					treeLine(r, onceFile) != "" || hasCall(r, applied) {
+					t.Errorf("%s %s: %d %s%s\n%s", h, a, r.Exit, r.Stdout, r.Stderr, treeLine(r, conf))
+				}
+			}
+			r := answer(t, owned, shared, h, "deny")
+			if r.Exit != 0 || !strings.Contains(treeLine(r, denyFile), `"`+h+`\n"`) {
+				t.Errorf("%s deny: %d %s%s\n%s", h, r.Exit, r.Stdout, r.Stderr, treeLine(r, denyFile))
+			}
+		}
+	})
+
 	t.Run("a request to turn it off", func(t *testing.T) {
 		files := withFile(owned, reqFile, File{Content: "1800000000 mode off\n"})
 		r := answer(t, files, nothingRunning, "mode off", "always")

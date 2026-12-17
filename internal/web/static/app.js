@@ -541,6 +541,7 @@ function app() {
         about: (a.sources.includes('requested') ? 'asked for' : 'refused ' + a.count + 'x') +
           (a.ports.length ? ' on port ' + a.ports.join(', ') : '') + ', last ' + when(a.last, a.last),
         flags: a.flags.map((f) => f.text).join(' '),
+        answers: a.answers,
       }))
     },
 

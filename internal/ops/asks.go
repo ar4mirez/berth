@@ -80,7 +80,9 @@ type Ask struct {
 	// Flags are what the owner should look at before saying yes.
 	Flags    []AskFlag `json:"flags"`
 	Question string    `json:"question"`
-	Answers  []string  `json:"answers"`
+	// Answers are what the owner can say to it: only "deny" when it isn't for one host (NotAskable),
+	// which the owner allows with fw allow instead.
+	Answers []string `json:"answers"`
 }
 
 // AskFlag is one warning about an ask.
@@ -316,6 +318,11 @@ func AsksOf(ctx context.Context, s System, org string, all, running bool) Asks {
 	for _, e := range order {
 		a := asks[e]
 		a.Flags = askFlags(a.Entry, a.Kind)
+		if why := NotAskable(a.Entry); why != "" {
+			a.Flags = append(a.Flags, AskFlag{"owner-only", why + ": it can't be allowed once or always, only denied; to allow it, the owner adds it with " +
+				Tool + " fw " + org + " allow " + a.Entry})
+			a.Answers = []string{"deny"}
+		}
 		a.Question = question(org, a)
 		out.Asks = append(out.Asks, *a)
 	}
