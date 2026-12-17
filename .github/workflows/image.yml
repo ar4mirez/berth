@@ -199,7 +199,8 @@ jobs:
           grep -q 'WARNING could not write /home/node/.claude/settings.json as node' <<<"$logs" || fail "no warning for settings.json"
           ! docker exec "$cid" /usr/bin/test -e /etc/planted-settings.json || fail "root created the settings.json link's target"
           [ "$(docker exec "$cid" stat -c '%U %a' /etc/planted-sshdir)" = "root 755" ] || fail "the ~/.ssh link's target was changed"
-          [ -L "$claude/settings.json" ] || fail "the settings.json link was removed"
+          # Looked at from inside: the entrypoint gives the mount to node, so the runner can no longer list it.
+          docker exec "$cid" /usr/bin/test -L /home/node/.claude/settings.json || fail "the settings.json link was removed"
           docker exec "$cid" jq -e '.hasCompletedOnboarding' /home/node/.claude/.claude.json >/dev/null || fail "the other defaults were skipped too"
           docker rm -f "$cid" >/dev/null
           echo "ok: each link is skipped with a warning, its target is untouched, and the org starts"
