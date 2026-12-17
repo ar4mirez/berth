@@ -466,7 +466,8 @@ func NotAskable(entry string) string {
 	if strings.HasPrefix(name, "*.") {
 		return "a wildcard allows every name under it"
 	}
-	if ps, _ := publicsuffix.PublicSuffix(name); ps == name ||
+	suffix := func(n string) bool { ps, _ := publicsuffix.PublicSuffix(n); return ps == n }
+	if suffix(name) || suffix("x."+name) ||
 		slices.ContainsFunc(sharedParents, func(p string) bool { return underDomain(p, name) }) {
 		return "a public or shared domain: every name under it is someone else's"
 	}

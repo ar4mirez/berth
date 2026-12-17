@@ -59,7 +59,8 @@ func TestListed(t *testing.T) {
 
 // TestNotAskable: an ask is for one host, by name or address. The suffixes refused are from the
 // Public Suffix List (publicsuffix.org: "com", "co.uk", "github.io", "herokuapp.com") or are a
-// parent of a domain whose names are anyone's ("amazonaws.com", "googleapis.com").
+// parent of a domain whose names are anyone's ("amazonaws.com", "googleapis.com"), or sits right
+// above one of the list's wildcard rules ("*.compute.amazonaws.com", "*.elb.amazonaws.com").
 func TestNotAskable(t *testing.T) {
 	for entry, askable := range map[string]bool{
 		"files.example.com":          true,
@@ -78,6 +79,8 @@ func TestNotAskable(t *testing.T) {
 		"amazonaws.com":              false,
 		"googleapis.com":             false,
 		"storage.googleapis.com":     false,
+		"compute.amazonaws.com":      false,
+		"elb.amazonaws.com":          false,
 		"*.example.com":              false,
 		"*.github.io":                false,
 		"@node":                      false,
