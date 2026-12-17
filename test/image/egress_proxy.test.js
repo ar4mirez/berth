@@ -26,7 +26,7 @@ test('the policy: a name covers what is under it, and nothing else does', () => 
   assert.ok(allow('once.example') && !allow('gone.example'), 'a name allowed once, until it ends');
   assert.ok(!decide(parsePolicy(`${HEADER}name once.example ${now + 60}\n`), 'once.example', now + 61).allow);
   assert.equal(decide(p, 'bad.example.com', now).reason, 'denied');
-  assert.ok(!allow('x.bad.example.com'), 'a denial covers what is under it too');
+  assert.ok(allow('x.bad.example.com'), 'a denial is of that host only, as firewall.deny is everywhere else');
   assert.ok(allow('203.0.113.7') && !allow('203.0.114.1'), 'an address entry covers its range');
   assert.equal(decide(p, 'other.example', now).reason, 'not-listed');
 });

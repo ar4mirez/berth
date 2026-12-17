@@ -633,7 +633,7 @@ write_policy() {
     if [ -z "$narrowed" ] && [ -f "$DENY_CONF" ]; then
       while read -r l || [ -n "$l" ]; do
         l="${l%%#*}"; l="$(echo "$l" | xargs)"
-        [[ "$l" =~ $NAME_RE ]] && ! [[ "$l" =~ $IP_RE ]] && echo "deny ${l#\*.}" || true
+        [[ "$l" =~ $NAME_RE ]] && ! [[ "$l" =~ $IP_RE ]] && echo "deny $l" || true
       done < "$DENY_CONF"
     fi
   } > "$PROXY_POLICY.new" && chmod 644 "$PROXY_POLICY.new" && mv -f "$PROXY_POLICY.new" "$PROXY_POLICY"

@@ -69,7 +69,7 @@ function cidr(s) {
 //   mode on|off|narrowed [<epoch>]   off until <epoch>, when it has one: the allowlist applies again
 //   name <host> [<epoch>]            the host and every name under it, until <epoch> when it has one
 //   ip <address or range> [<epoch>]
-//   deny <host>                      never, whatever else allows it
+//   deny <host>                      that host exactly, never, whatever else allows it (not while off)
 // A line that can't be used allows nothing. Without the header the policy allows nothing at all.
 function parsePolicy(text) {
   const p = { ok: false, gen: '', mode: 'on', offUntil: 0, names: [], ips: [], deny: [] };
@@ -110,7 +110,7 @@ function decide(p, host, now = Math.floor(Date.now() / 1000)) {
     if (p.ips.some((e) => live(e, now) && n >= e.range[0] && n <= e.range[1])) return { allow: true, kind: 'address' };
     return { allow: false, reason: 'not-listed' };
   }
-  if (covers(p.deny, host)) return { allow: false, reason: 'denied' };
+  if (p.deny.includes(host)) return { allow: false, reason: 'denied' };
   if (covers(p.names.filter((e) => live(e, now)).map((e) => e.name), host)) return { allow: true, kind: 'name' };
   return { allow: false, reason: 'not-listed' };
 }
