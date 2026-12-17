@@ -2,7 +2,7 @@
 // berth-egress-proxy: the one way out of an org's container for what runs as `node`
 // (docs/guides/firewall.md#the-egress-proxy). It is an HTTP CONNECT proxy on 127.0.0.1, started by
 // init-firewall.sh as its own user (berth-proxy), and iptables lets only that user (and root, only GitHub's SSH and
-// HTTPS, for the git guard) reach the addresses the allowlist resolves to. A session is given
+// HTTPS and a listed GitLab's or Bitbucket's SSH, for the git guard) reach the addresses the allowlist resolves to. A session is given
 // HTTPS_PROXY; a program that ignores it has no route.
 //
 // There is no interception: the proxy never decrypts anything, so it never sees a token. For a
@@ -11,11 +11,11 @@
 //      an address inside one of its address entries;
 //   2. resolves <host> itself (through dnsmasq, which forwards only allowlisted names), refuses
 //      what resolves to a private, loopback or link-local address unless an address entry covers
-//      it, and connects to that address;
+//      it (the owner is asked about the address), and connects to that address;
 //   3. answers "200", then reads the client's first bytes, and requires a TLS ClientHello whose
 //      server name is <host>: with another name, no name, or Encrypted Client Hello (which hides the
-//      name), it ends the connection with a TLS alert. That is what stops a name that is allowed
-//      from being used to reach another site on the same address (a CDN);
+//      name), it ends the connection with a TLS alert. That stops a mismatched server name, not a
+//      different HTTP Host inside TLS (domain fronting, where a CDN allows it);
 //   4. passes the bytes both ways, unread, until one side closes.
 // A CONNECT to an address entry's address is passed through as it is: nothing says what the client
 // speaks, and the owner allowed the address itself. Plain HTTP, and anything else that isn't TLS,
@@ -258,6 +258,10 @@ function makeProxy(opts = {}) {
     if (decision === 'refused' && (reason === 'not-listed' || reason === 'denied')) {
       writeLog('refused.log', `${stamp()} ${reason === 'denied' ? 'DENIED' : 'CONNECT'} ${host} ${port}`);
     }
+    // A listed name that resolves to a private address: the owner is asked about the address.
+    if (decision === 'refused' && reason === 'private-address') {
+      for (const a of (extra.addrs || []).slice(0, 4)) writeLog('refused.log', `${stamp()} PRIVATE ${a} ${port} ${host}`);
+    }
   };
 
   // reload takes the policy file again when it changed, and ends the tunnels it no longer allows.
@@ -314,7 +318,7 @@ function makeProxy(opts = {}) {
     const ok = addrs.filter((a) => !reserved(a) || inEntries(policy, a, now) || d.kind === 'any');
     if (!ok.length) {
       log(host, port, 'refused', 'private-address', { addrs });
-      return reply(client, 403, 'Forbidden', `berth: egress refused: ${host} resolves to a private address`);
+      return reply(client, 403, 'Forbidden', `berth: egress refused: ${host} resolves to a private address, which is reached only once the owner lists it (the owner is asked). Run \`berth-asks\`.`);
     }
     let upstream;
     try {

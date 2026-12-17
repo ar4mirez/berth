@@ -283,6 +283,9 @@ test('a name that resolves to a private address is refused, unless an address en
   const c = await connectVia(r, 'private.test:443');
   assert.equal(c.status, 403);
   assert.match(c.body, /private address/);
+  // The owner is asked about the address, with the listed name it was refused for.
+  assert.match(r.refused().at(-1), /^\S+ PRIVATE 10\.1\.1\.1 443 private\.test$/);
+  assert.equal(r.requests().at(-1).reason, 'private-address');
   // 127.0.0.1 is reserved too, and there is no address entry for it here.
   assert.equal((await connectVia(r, 'allowed.test:443')).status, 403);
   const r2 = await rig(t, `${HEADER}name allowed.test\nip 127.0.0.1\n`);

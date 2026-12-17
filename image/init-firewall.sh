@@ -21,7 +21,8 @@
 # What a session reaches goes through the egress proxy (berth-egress-proxy, docs/guides/firewall.md):
 # node's own connections are refused except to the addresses the owner listed by address and to the
 # package mirror. The proxy (its own user, berth-proxy) may reach what the allowlist's names resolve
-# to, and root (the git guard's SSH) only GitHub's ranges, on tcp/22 and tcp/443. The proxy decides from
+# to, and root (the git guard's SSH) only GitHub's ranges, on tcp/22 and tcp/443, and a listed
+# gitlab.com's or bitbucket.org's addresses on tcp/22. The proxy decides from
 # /run/berth-egress.policy, which this writes from the same lists as the rules: the allowlist, what
 # was allowed once (with its expiry), the narrow list and what the owner denied. It is started here,
 # kept up by `init-firewall.sh proxy` (entrypoint.sh, every few seconds), and when it isn't
@@ -429,7 +430,7 @@ dns_answers() {
   dns_asked +tcp +time=3 +tries=1
 }
 dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset line per name
-  local f="$1" ns e; shift
+  local f="$1" ns e ssh; shift
   {
     echo "listen-address=127.0.0.1"; echo "bind-interfaces"; echo "no-resolv"; echo "cache-size=1000"
     echo "log-queries=extra"   # what dns_log reads the refused lookups from
@@ -445,9 +446,12 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
       fi
     done
     for e in "$@"; do
+      # The SSH hosts registered repos use besides GitHub's: root may reach what they resolve to on
+      # tcp/22, for the git guard (berth-ssh, below).
+      ssh=""; case "${e#\*.}" in gitlab.com|bitbucket.org) ssh=,berth-ssh ;; esac
       if [ "${e#\*.}" = "$MIRROR_NAME" ]; then echo "ipset=/$MIRROR_NAME/allowed-mirror"   # node reaches it directly
-      elif [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns"
-      else echo "ipset=/${e#\*.}/$DNS_SET"
+      elif [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns$ssh"
+      else echo "ipset=/${e#\*.}/$DNS_SET$ssh"
       fi
     done
   } > "$f"
@@ -526,6 +530,7 @@ dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point
   ipset create -exist "$DNS_SET" hash:ip timeout 3600
   ipset create -exist allowed-once-dns hash:ip timeout 3600
   ipset create -exist allowed-mirror hash:ip timeout 3600
+  ipset create -exist berth-ssh hash:ip timeout 3600
   # dnsmasq checks the config before it replaces the running one: a config it refuses must never
   # leave the container without a resolver (#104).
   dns_conf "$new" "$@"
@@ -580,6 +585,7 @@ if [ -n "$narrowed" ] && ! cmp -s "$NARROW" "$NARROW_BUILT"; then
   rm -f /run/berth-dnsmasq.conf
   ipset flush allowed-narrow-dns 2>/dev/null || true
   ipset flush allowed-mirror 2>/dev/null || true
+  ipset flush berth-ssh 2>/dev/null || true
 fi
 # A once entry that was in force and no longer is, and isn't in the allowlist either: its addresses
 # are remembered, so that the connections it let through are cut below, and its sets emptied.
@@ -861,7 +867,8 @@ fi
 # name allows is reached through the egress proxy: only its user may connect to the addresses a name
 # resolves to, so a program that ignores HTTPS_PROXY has no route, and a name that shares an address
 # with another can't reach it. Root (the git guard's SSH) may reach GitHub's ranges on tcp/22 and
-# tcp/443, and only while the allowlist (or the narrow list) has those addresses too.
+# tcp/443, and what a listed gitlab.com or bitbucket.org resolves to on tcp/22, and only while the
+# allowlist (or the narrow list) has those addresses too.
 rule -m set --match-set allowed-direct dst -j ACCEPT
 [ -z "$mirror_on" ] || rule -m set --match-set allowed-mirror dst -j ACCEPT
 proxy_uid=$(id -u "$PROXY_USER")
@@ -872,6 +879,7 @@ for s in "${allow_sets[@]}"; do
 done
 for s in "${allow_sets[@]}"; do
   rule -p tcp -m multiport --dports 22,443 -m owner --uid-owner 0 -m set --match-set berth-github dst -m set --match-set "$s" dst -j ACCEPT
+  rule -p tcp --dport 22 -m owner --uid-owner 0 -m set --match-set berth-ssh dst -m set --match-set "$s" dst -j ACCEPT
 done
 # A reset ends a connection that was open at once; the ICMP error alone would leave it retrying.
 [ -z "$narrowed" ] || rule -p tcp -j REJECT --reject-with tcp-reset

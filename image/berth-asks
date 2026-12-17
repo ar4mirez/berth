@@ -7,7 +7,7 @@
 //
 // The recorder's three sources are root's: the lookups dnsmasq refused (init-firewall.sh), the
 // ipset "berth-refused" of addresses a connection was refused to, and the CONNECTs the egress proxy
-// refused because the host isn't on the allowlist (berth-egress-proxy: a program that goes through
+// refused because the host isn't on the allowlist or resolves to a private address (berth-egress-proxy: a program that goes through
 // HTTPS_PROXY never looks the name up itself, so this is where its refusal is). So a record says only what was
 // measured (the host, the port, how often, when) and holds no text of the agent's. A looked-up name
 // is still the agent's choice, so only a plain hostname or IPv4 address is ever recorded.
@@ -23,7 +23,7 @@ const { execFileSync } = require('child_process');
 const PATHS = {
   asks: '/run/berth-asks/asks.jsonl',          // root's, readable by all
   log: '/var/log/berth/dns-refused.log',       // init-firewall.sh: "<time> <type> <name>"
-  egress: '/var/log/berth-egress/refused.log', // berth-egress-proxy: "<time> CONNECT|DENIED <host> <port>"
+  egress: '/var/log/berth-egress/refused.log', // berth-egress-proxy: "<time> CONNECT|DENIED <host> <port>", "<time> PRIVATE <ip> <port> <host>"
   effective: '/run/berth-firewall.effective',  // init-firewall.sh: what is allowed now
   resolv: '/run/resolv.conf.upstream',         // for its search domains
   deny: '/config/firewall.deny',
@@ -149,7 +149,7 @@ function newLines(file, cursor) {
 // note adds one refusal to the records, under the caps: a host is one record, a full file makes
 // room only by dropping one long unseen, and only so many new hosts are taken a minute. What isn't
 // recorded stays blocked, and is counted.
-function note(state, taken, entry, kind, port, now) {
+function note(state, taken, entry, kind, port, now, via = '') {
   let r = state.records.get(entry);
   if (!r) {
     while (taken.length && taken[0] <= now - 60) taken.shift();
@@ -168,6 +168,7 @@ function note(state, taken, entry, kind, port, now) {
   if (r.count === 0 || r.last !== now) r.count = Math.min(r.count + 1, 1e9);
   r.last = now;
   if (port && !r.ports.includes(port) && r.ports.length < LIMITS.ports) r.ports.push(port);
+  if (via && !(r.via ||= []).includes(via) && r.via.length < LIMITS.ports) r.via.push(via);
 }
 
 const ipNum = (ip) => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
@@ -185,10 +186,10 @@ const kernel = {
     return hits;
   },
   // allowed reads the allowed sets once, and returns whether an address is in one of them.
-  allowed() {
+  allowed(sets = SETS) {
     const exact = new Set();
     const nets = [];
-    for (const s of SETS) {
+    for (const s of sets) {
       let out;
       try { out = ipset('save', s); } catch { continue; }
       for (const m of out.matchAll(/^add \S+ ([0-9.]+)(?:\/([0-9]+))?/gm)) {
@@ -201,6 +202,8 @@ const kernel = {
     }
     return (ip) => exact.has(ip) || nets.some(([from, to]) => ipNum(ip) >= from && ipNum(ip) < to);
   },
+  // listed is whether an address is one the owner listed as an address (or once).
+  listed() { return this.allowed(['allowed-direct']); },
 };
 
 // pass is one turn of the recorder: take what was refused since the last one, and forget what is
@@ -216,14 +219,23 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
   const addresses = fw.refused();
   let inSets;
   const allowed = (ip) => (inSets ??= fw.allowed())(ip);
+  let inListed;
+  const listed = (ip) => (inListed ??= fw.listed())(ip);
   if (eff.mode === 'on') {
     for (const l of refused) {
       const name = askedName(l.split(' ').slice(2).join(' '), search);
       if (name && !covered(name, eff.names)) note(state, taken, name, 'name', 0, now);
     }
     // "<time> CONNECT|DENIED <host> <port>": a name or an address, as the proxy was asked for it.
+    // "<time> PRIVATE <ip> <port> <host>": a listed name resolved to a private address, which is
+    // reached only once the owner lists the address itself (it is in the sets: dnsmasq put it there).
     for (const l of connects.lines) {
-      const [, kind, host, port] = l.split(' ');
+      const [, kind, host, port, via] = l.split(' ');
+      if (kind === 'PRIVATE') {
+        const name = askedName(via || '');
+        if (IP_RE.test(host || '') && askedAddress(host) && name && !listed(host)) note(state, taken, host, 'address', Number(port) || 0, now, name);
+        continue;
+      }
       if (kind !== 'CONNECT' && kind !== 'DENIED') continue;
       if (IP_RE.test(host || '')) {
         if (askedAddress(host) && !allowed(host)) note(state, taken, host, 'address', Number(port) || 0, now);
@@ -236,7 +248,7 @@ function pass(state, taken, now, paths = PATHS, fw = kernel) {
       if (askedAddress(ip) && !allowed(ip)) note(state, taken, ip, 'address', port, now);
     }
     for (const r of state.records.values()) {
-      if (r.kind === 'name' ? covered(r.entry, eff.names) : allowed(r.entry)) state.records.delete(r.entry);
+      if (r.kind === 'name' ? covered(r.entry, eff.names) : r.via ? listed(r.entry) : allowed(r.entry)) state.records.delete(r.entry);
     }
   }
   state.meta.updated = now;
@@ -294,7 +306,8 @@ function list(now, paths = PATHS) {
   for (const r of [...records.values()].sort((a, b) => b.last - a.last)) {
     const what = denied(r.entry, paths) ? 'the owner said no' : 'the owner is asked';
     const ports = r.ports.length ? `:${r.ports.join(',')}` : '';
-    out.push(`${askID(r.entry)}  refused  ${r.entry}${ports}  ${r.count}x, last ${ago(now - r.last)} ago: ${what}`);
+    const via = r.via && r.via.length ? ` (what ${r.via.join(', ')} resolves to)` : '';
+    out.push(`${askID(r.entry)}  refused  ${r.entry}${ports}${via}  ${r.count}x, last ${ago(now - r.last)} ago: ${what}`);
   }
   for (const l of lines(paths.requests)) {
     const entry = l.split(' ').slice(1).join(' ');

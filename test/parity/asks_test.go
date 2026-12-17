@@ -64,6 +64,23 @@ func TestBerthAsks(t *testing.T) {
 		}
 	})
 
+	t.Run("an address a listed name resolves to", func(t *testing.T) {
+		now := time.Now().Unix()
+		rec, _ := json.Marshal(map[string]any{"entry": "10.20.0.5", "kind": "address", "ports": []int{443}, "count": 1, "first": now - 5, "last": now - 5,
+			"via": []string{"registry.corp.example", "$(id).example", "a b.example"}})
+		content := fmt.Sprintf(`{"recorder":1,"updated":%d,"dropped":0}`+"\n%s\n\n%d\n", now, rec, now)
+		rules := running("acme", recorded(content), Rule{Bin: "docker", Match: `cat /run/firewall\.status$`, Stdout: "on 4\n"})
+		r := run(t, Berth(berthBin), Scenario{Args: []string{"fw", "acme", "asks"}, Files: owned, Rules: rules})
+		if !strings.Contains(r.Stdout, id("10.20.0.5")+"  10.20.0.5:443") || !strings.Contains(r.Stdout, "! what registry.corp.example resolves to") {
+			t.Errorf("no ask naming the listed host in:\n%s%s", r.Stdout, r.Stderr)
+		}
+		for _, not := range []string{"$(id)", "a b.example"} {
+			if strings.Contains(r.Stdout, not) {
+				t.Errorf("%q in:\n%q", not, r.Stdout)
+			}
+		}
+	})
+
 	t.Run("not recorded", func(t *testing.T) {
 		for name, content := range map[string]string{
 			"a stale recorder":           askLines(5 * time.Minute),

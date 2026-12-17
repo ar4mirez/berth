@@ -10,6 +10,8 @@ n() { runuser -u node -- "$@"; }
 fw() { init-firewall.sh "$@" >/tmp/out 2>/tmp/err || fail "init-firewall.sh $*: exit $?: $(cat /tmp/err)"; }
 status_is() { grep -qxE "$1" /run/firewall.status || fail "status is '$(cat /run/firewall.status)', not '$1'"; }
 proxy=http://127.0.0.1:3128
+# An SSH host that is never listed below, resolved while nothing is applied yet: root must not reach it.
+bb_ip=$(dig +short +time=3 +tries=2 A bitbucket.org | grep -m1 -E '^[0-9.]+$' || true)
 step="the shell's environment"
 [ "${HTTPS_PROXY:-}" = "$proxy" ] && [ "${NODE_USE_ENV_PROXY:-}" = 1 ] || fail "HTTPS_PROXY=${HTTPS_PROXY:-} NODE_USE_ENV_PROXY=${NODE_USE_ENV_PROXY:-}"
 grep -q 'mirror.berth.internal' <<<"${NO_PROXY:-}" || fail "NO_PROXY=${NO_PROXY:-}"
@@ -122,7 +124,7 @@ out=$(n node /tmp/ech.js example.com ech || true)
 tail -n 20 /var/log/berth-egress/requests.log | grep -F '"host":"example.com"' | tail -n 1 | grep -qF '"reason":"ech"' \
   || fail "the requests log doesn't say ech: $(tail -n 3 /var/log/berth-egress/requests.log)"
 
-step="root reaches GitHub over SSH and HTTPS, and nothing else"
+step="root reaches GitHub over SSH and HTTPS, a listed GitLab over SSH, and nothing else"
 gh_ip=$(dig +short +time=3 +tries=2 A github.com | grep -m1 -E '^[0-9.]+$')
 ex_ip=$(dig +short +time=3 +tries=2 A example.com | grep -m1 -E '^[0-9.]+$')
 [ -n "$gh_ip" ] && [ -n "$ex_ip" ] || fail "github.com ($gh_ip) or example.com ($ex_ip) doesn't resolve"
@@ -131,6 +133,15 @@ curl --noproxy '*' -fsS -o /dev/null --max-time 10 https://api.github.com/meta |
 ! timeout 6 bash -c "exec 3<>/dev/tcp/$ex_ip/443" 2>/dev/null || fail "root reaches a listed name that isn't GitHub's ($ex_ip:443)"
 ! timeout 6 bash -c "exec 3<>/dev/tcp/$gh_ip/80" 2>/dev/null || fail "root reaches another port of GitHub's ($gh_ip:80)"
 [ -s /run/berth-github.ranges ] || fail "GitHub's ranges weren't fetched (through the proxy)"
+# A listed gitlab.com: its SSH, and only that. An SSH host that isn't listed: nothing.
+printf 'mode on\nexample.com\n@node\n@gitlab\n' > /config/firewall.txt
+fw apply
+gl_ip=$(dig +short +time=3 +tries=2 A gitlab.com | grep -m1 -E '^[0-9.]+$')
+[ -n "$gl_ip" ] && [ -n "$bb_ip" ] || fail "gitlab.com ($gl_ip) or bitbucket.org ($bb_ip) doesn't resolve"
+timeout 8 bash -c "exec 3<>/dev/tcp/$gl_ip/22" || fail "root can't reach a listed gitlab.com's SSH ($gl_ip:22)"
+! timeout 6 bash -c "exec 3<>/dev/tcp/$gl_ip/443" 2>/dev/null || fail "root reaches another port of gitlab.com's ($gl_ip:443)"
+! timeout 6 bash -c "exec 3<>/dev/tcp/$bb_ip/22" 2>/dev/null || fail "root reaches an unlisted SSH host ($bb_ip:22)"
+! n timeout 6 bash -c "exec 3<>/dev/tcp/$gl_ip/22" 2>/dev/null || fail "a session reaches gitlab.com's SSH directly"
 
 step="git, npm, Claude Code, pip and go through the proxy"
 n git ls-remote https://github.com/octocat/Hello-World HEAD | grep -q . || fail "git over https"

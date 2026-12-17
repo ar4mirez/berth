@@ -37,7 +37,7 @@ An org reaches github.com in one of two ways. Both only connect for registered r
 | no gh login | SSH, with the org's key | every registered repo the key can write to |
 
 `berth account gh` switches a running org at once, and says so. A repo cloned before keeps working: its `origin` isn't
-touched. gitlab.com and bitbucket.org always use the org's key.
+touched. gitlab.com and bitbucket.org always use the org's key. Their SSH goes through the git guard, as root, which the firewall lets reach `gitlab.com` or `bitbucket.org` on port 22 only while that name is listed (`@gitlab`, `@bitbucket`); GitHub's SSH needs nothing listed ([the egress proxy](firewall.md#the-egress-proxy)).
 
 To keep the org's key even with a gh login (the token is then for PRs, issues and the API only), put
 `GIT_TRANSPORT=ssh` in `org.env` and restart the org.
