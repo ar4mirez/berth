@@ -446,9 +446,10 @@ dns_conf() {  # dns_conf <file> <domain>...: dnsmasq's config, with one ipset li
       fi
     done
     for e in "$@"; do
-      # The SSH hosts registered repos use besides GitHub's: root may reach what they resolve to on
-      # tcp/22, for the git guard (berth-ssh, below).
-      ssh=""; case "${e#\*.}" in gitlab.com|bitbucket.org) ssh=,berth-ssh ;; esac
+      # The SSH hosts registered repos use: root may reach what they resolve to on tcp/22, for the
+      # git guard (berth-ssh, below). GitHub's too, not only its fetched ranges: GitHub refuses that
+      # fetch from many addresses, and the guard's SSH must not depend on it.
+      ssh=""; case "${e#\*.}" in github.com|gitlab.com|bitbucket.org) ssh=,berth-ssh ;; esac
       if [ "${e#\*.}" = "$MIRROR_NAME" ]; then echo "ipset=/$MIRROR_NAME/allowed-mirror"   # node reaches it directly
       elif [ -n "${once_name[${e#\*.}]:-}" ]; then echo "ipset=/${e#\*.}/allowed-once-dns$ssh"
       else echo "ipset=/${e#\*.}/$DNS_SET$ssh"
@@ -867,7 +868,7 @@ fi
 # name allows is reached through the egress proxy: only its user may connect to the addresses a name
 # resolves to, so a program that ignores HTTPS_PROXY has no route, and a name that shares an address
 # with another can't reach it. Root (the git guard's SSH) may reach GitHub's ranges on tcp/22 and
-# tcp/443, and what a listed gitlab.com or bitbucket.org resolves to on tcp/22, and only while the
+# tcp/443, and what github.com or a listed gitlab.com or bitbucket.org resolves to on tcp/22, and only while the
 # allowlist (or the narrow list) has those addresses too.
 rule -m set --match-set allowed-direct dst -j ACCEPT
 [ -z "$mirror_on" ] || rule -m set --match-set allowed-mirror dst -j ACCEPT
