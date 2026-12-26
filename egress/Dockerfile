@@ -2,7 +2,7 @@
 # The build context is this repo's go.mod, go.sum, cmd/berth-egress and internal/mirror: berth
 # writes them to <state>/berth/egress for a local build (internal/assets), and the release workflow
 # builds that same folder.
-FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS build
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/berth-egress ./cmd/berth-egress
