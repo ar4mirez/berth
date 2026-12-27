@@ -3,23 +3,23 @@
 # A bump changes a version and its checksums together (#69; the checksums come
 # from the project's own published checksum file). Debian's packages come from the digest-pinned
 # base's signed apt repos.
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 
 # pin: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_PINNED=2.1.345
-ARG CLAUDE_CODE_INTEGRITY=sha512-mwifXFrbs/WOR1o1l8ID+yRf4WJX8NHnsJa9ptIXQ6fa0x3V2daTM+reUH+1TweENbxwLVa05UwdPDbCiiL3cg==
+ARG CLAUDE_CODE_PINNED=2.1.352
+ARG CLAUDE_CODE_INTEGRITY=sha512-SJ3an3uMjSlPEeon8Gwn1y0fv8/tyV8KJue8NJyrY8OvsSZEodkoBW4C7I2M6d/PJhxRI20U8Kv5O1Bf0XA9xQ==
 # pin: datasource=github-releases depName=tsl0922/ttyd
 ARG TTYD_VERSION=1.7.7
 ARG TTYD_SHA256_AMD64=8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
 ARG TTYD_SHA256_ARM64=b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
 # pin: datasource=github-releases depName=jdx/mise
-ARG MISE_VERSION=v2026.12.8
-ARG MISE_SHA256_AMD64=c2857f0ac537563ddd883127d8f7f8278d9cce7bf3705559eb4bf19ff7116b1d
-ARG MISE_SHA256_ARM64=75b611916d658173af128abce62c8b9ed1614e1e902d65b036098db0366f6b8b
+ARG MISE_VERSION=v2026.12.14
+ARG MISE_SHA256_AMD64=84f22ab67d913ff12e98d6275c0a5aa4d11bcfa6cd2e55deda364982575c336a
+ARG MISE_SHA256_ARM64=ccb47c46a9e728ab2fb7943219d8ea42ab290084febd5fe090253d1a6484aba7
 # pin: datasource=github-releases depName=cli/cli
-ARG GH_VERSION=v2.107.0
-ARG GH_SHA256_AMD64=3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270
-ARG GH_SHA256_ARM64=2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f
+ARG GH_VERSION=v2.108.0
+ARG GH_SHA256_AMD64=09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+ARG GH_SHA256_ARM64=46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
 # CLAUDE_CODE_VERSION (from org.env, through compose) overrides the pin; empty means the pin.
 ARG CLAUDE_CODE_VERSION=
 ARG TARGETARCH
