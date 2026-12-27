@@ -514,6 +514,7 @@ A failure is a `berth.error/v1` document, as `--output json` prints on stderr, w
 | 409 | `not-running`, `state` | the org isn't in a state for this |
 | 409 | `starting` | the org's container is still starting; retry (after `Retry-After`, in seconds) |
 | 500 | `command`, `failed` | the operation failed |
+| 501 | `unsupported` | the org's container is from an image that can't do this; nothing changed |
 
 ```json
 {

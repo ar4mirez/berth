@@ -317,8 +317,8 @@ func (a *App) restoreHeld(ctx context.Context, o string, tight, before *string) 
 
 // swapHeld makes the org's firewall.held to, if it is still from (nil for no file), and is
 // errOvertaken if it isn't: a restore or an edit by hand doesn't wait for lockEgress. So it is when the
-// owner has lifted what was held since the change began. It goes on without the state lock if that can't be had in time: the
-// alternative is to leave the org wider than it may be.
+// owner has lifted what was held since the change began. It goes on without the state lock if that
+// can't be had in time: the alternative is to leave the org wider than it may be.
 func (a *App) swapHeld(ctx context.Context, o string, from, to *string) error {
 	if unlock, err := a.lock(ctx); err == nil {
 		defer unlock()
