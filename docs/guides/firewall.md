@@ -242,9 +242,10 @@ It works as [narrowing](#narrowing-for-a-while) does (only the list is allowed, 
 - **The allowlist stays the ceiling.** The container checks the list against it again at every apply: a change, a start, the 5-minute refresh. A host that `fw deny` takes off drops out of the narrowing too, and `fw allow` adds nothing to it. With `mode off` a held narrowing still holds, against the entries `firewall.txt` lists.
 - **DNS follows.** Only the names in the set resolve (and the names under them); every other lookup is `REFUSED`, for an allowlisted host outside the set too.
 - **It answers once it is in force.** A 200 means the container's firewall enforces this list. On an error berth puts back what was held before, and until that has applied the container reaches no more than it did. Don't start the run on anything but a 200.
-- **If putting it back can't be confirmed**, because the container doesn't answer, say, the org stays on the tighter side and the error says who holds it, and to what. After a `PUT` with nothing held before, that is the new list, under the new holder. After a `PUT` over another narrowing, it is only the entries both lists have, under the earlier holder. After a `DELETE`, it is the narrowing that was to be lifted. The container's 5-minute refresh applies it. Repeat the request, or lift what is held. A change somebody else made meanwhile is left as it is.
+- **If putting it back can't be confirmed**, because the container doesn't answer, say, the org stays on the tighter side and the error says who holds it, and to what. After a `PUT` with nothing held before, that is the new list, under the new holder. After a `PUT` over another narrowing, it is only the entries both lists have, under the earlier holder. After a `DELETE`, it is the narrowing that was to be lifted. The container's 5-minute refresh applies it. Repeat the request, or lift what is held.
 - **It stays until it is lifted.** It survives a restart of the container, and unlike the owner's narrow list it survives a recreate (`berth restart`, `down` then `up`) as well: the host keeps it, in the org's `config/firewall.held`. It has no expiry, so a program that dies without lifting its own leaves the org narrowed; the owner sees that in `fw show`. Backups and `org migrate` carry the file with the rest of the org's config.
 - **One per container.** A new `PUT` replaces the list, whoever held it, without passing through the full allowlist on the way.
+- **One change at a time.** A `PUT` or `DELETE` waits up to two minutes for another one of the same org to finish, putting back what was held included, and then answers for what is there. If it is still not its turn, it changes nothing and answers 409. A caller that hangs up while its request waits changes nothing either. Repeating a request is safe.
 
 **Holders.** A holder is a name (letters, digits, `.`, `_` and `-`, up to 64), **not a secret**: anyone who may read sees it in `GET /v1/orgs/{org}/egress`. It keeps programs from lifting each other's narrowing by mistake, and does not keep a hostile one out:
 
@@ -259,7 +260,7 @@ A `DELETE` by anyone but the holder changes nothing, and answers 200 as well: lo
 
 **The owner's `fw narrow` comes first.** While it is in force it is the ceiling: a held narrowing takes only what it has, and only what both have is reachable. Lifting the held one leaves the owner's.
 
-**The owner sees it and can lift it.** `berth fw show acme` names the holder, and `berth fw unnarrow acme` lifts a held narrowing as well as the owner's own, also while the org is down:
+**The owner sees it and can lift it.** `berth fw show acme` names the holder, and `berth fw unnarrow acme` lifts a held narrowing as well as the owner's own, also while the org is down. It waits only a few seconds for a `PUT` or `DELETE` in progress, and one that then fails doesn't put back what the owner lifted:
 
 ```console
 $ berth fw show acme
@@ -276,6 +277,7 @@ NARROWED, held by run-42: only these are allowed, as far as the list above has t
 |---|---|
 | the org is down | 409, `not-running`. A narrowing held already stays, and applies when the org starts |
 | the container's image is from before held narrowings | 501, `unsupported`. `berth restart` updates it, and stops the work running in it. `supported` in `GET /v1/orgs/{org}/egress` says so beforehand |
+| another `PUT` or `DELETE` of the org is still in progress after two minutes | 409, `state` |
 | the firewall didn't apply, or didn't say afterwards what is in force | 500, `command`, or 409, `state` |
 
 An older berth has no such endpoint: 404. Going back to an older image also ends the enforcement: it doesn't read `firewall.held`.

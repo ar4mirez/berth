@@ -9,10 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/ar4mirez/berth/internal/assets"
 	"github.com/ar4mirez/berth/internal/contract"
 	"github.com/ar4mirez/berth/internal/ops"
 )
@@ -25,6 +28,10 @@ var (
 	egressTimeout = 4 * time.Minute
 	// egressAsk is how long a container has to say what is in force before a change is undone in it.
 	egressAsk = 30 * time.Second
+	// egressWait is how long a change waits for another one of the same org, and egressOwnerWait how
+	// long the owner's fw unnarrow does before it goes ahead.
+	egressWait      = 2 * time.Minute
+	egressOwnerWait = 5 * time.Second
 )
 
 // errOvertaken is an undo that found someone else's change in place of the one it was to undo.
@@ -33,6 +40,7 @@ var errOvertaken = errors.New("another change came in")
 // HoldEgress narrows a running org to entries until holder lifts it, in place of what was held. It
 // succeeds only once the container says that this narrowing is in force. If it doesn't get that far,
 // what was held before is put back (undoHeld). The answer is what the container can reach then.
+// Another change to what the org holds waits until all of that is done.
 func (a *App) HoldEgress(ctx context.Context, o, holder string, entries []string) (ops.Egress, error) {
 	var out ops.Egress
 	if err := a.writable(o, "narrow "+o+"'s egress"); err != nil {
@@ -48,15 +56,17 @@ func (a *App) HoldEgress(ctx context.Context, o, holder string, entries []string
 	if err := fwEntries(entries); err != nil {
 		return out, ops.Usage("%s", err)
 	}
-	if err := ops.NeedUp(ctx, a, o); err != nil {
-		return out, err
-	}
-	unlock, err := a.lock(ctx)
+	done, err := a.lockEgress(ctx, o, egressWait)
 	if err != nil {
 		return out, err
 	}
-	defer unlock()
-	p, err := ops.ProbeEgress(ctx, a, o, entries...)
+	defer done()
+	ask, cancel := context.WithTimeout(ctx, egressAsk)
+	defer cancel()
+	if err := ops.NeedUp(ask, a, o); err != nil {
+		return out, err
+	}
+	p, err := ops.ProbeEgress(ask, a, o, entries...)
 	if err != nil {
 		return out, err
 	}
@@ -72,6 +82,11 @@ func (a *App) HoldEgress(ctx context.Context, o, holder string, entries []string
 		}
 		return out, ops.Usage("nothing changed: %s %s: a held narrowing takes only what is allowed already", what, strings.Join(p.Refused, ", "))
 	}
+	unlock, err := a.startHeld(ctx, o)
+	if err != nil {
+		return out, err
+	}
+	defer unlock()
 	before, err := a.heldText(o)
 	if err != nil {
 		return out, err
@@ -82,7 +97,7 @@ func (a *App) HoldEgress(ctx context.Context, o, holder string, entries []string
 	}
 	unlock()
 	// The caller going away doesn't stop it half way: the container goes on by itself.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), egressTimeout)
+	ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), egressTimeout)
 	defer cancel()
 	if err = a.applyHeld(ctx, o, func(p ops.EgressProbe) bool { return p.Holds(text) }); err == nil {
 		out, err = ops.GetEgress(ctx, a, o)
@@ -107,13 +122,20 @@ func (a *App) LiftEgress(ctx context.Context, o, holder string) (ops.Egress, err
 	if err := holderName(holder); err != nil {
 		return out, err
 	}
-	unlock, err := a.lock(ctx)
+	done, err := a.lockEgress(ctx, o, egressWait)
+	if err != nil {
+		return out, err
+	}
+	defer done()
+	unlock, err := a.startHeld(ctx, o)
 	if err != nil {
 		return out, err
 	}
 	defer unlock()
 	h := ops.ReadHeld(a, o)
 	if h == nil || h.Holder != holder {
+		unlock()
+		done()
 		sayf(a.Stdout, "nothing changed: %s doesn't hold %s's egress\n", holder, o)
 		return ops.GetEgress(ctx, a, o)
 	}
@@ -138,6 +160,53 @@ func (a *App) LiftEgress(ctx context.Context, o, holder string) (ops.Egress, err
 	}
 	sayf(a.Stdout, "lifted: %s no longer holds %s's egress\n", holder, o)
 	return out, nil
+}
+
+// egressLockFile is a file about changes to o's held narrowing, in berth's own directory on the org's
+// host: "lock" is held for as long as a change takes, and "lifted" is there once the owner has lifted
+// what was held without waiting for one.
+func (a *App) egressLockFile(o, what string) string {
+	return path.Join(a.State.Home.Path, assets.Dir, assets.EgressLockDir, o+"."+what)
+}
+
+// lockEgress makes the changes to what o holds one at a time, undoing one included: berth's own
+// processes, local or over SSH. It is taken before the state root's lock, never while that is held.
+func (a *App) lockEgress(ctx context.Context, o string, wait time.Duration) (func(), error) {
+	// berth's own directory first, with its .gitignore.
+	if _, err := assets.LockPath(a.Host.FS, a.State.Home.Path); err != nil {
+		return nil, err
+	}
+	f := a.egressLockFile(o, "lock")
+	if err := a.Host.FS.MkdirAll(path.Dir(f), 0o700); err != nil {
+		return nil, err
+	}
+	bound, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	u, err := a.Host.FS.Lock(bound, f)
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			return nil, ops.State("nothing changed: another change to what holds %s's egress is in progress; try again", o)
+		}
+		return nil, err
+	}
+	return sync.OnceFunc(func() { _ = u.Unlock() }), nil
+}
+
+// startHeld takes the state root's lock for a change to firewall.held, whose caller has lockEgress's.
+// A caller that left while it waited changes nothing.
+func (a *App) startHeld(ctx context.Context, o string) (func(), error) {
+	unlock, err := a.lock(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err = ctx.Err(); err == nil {
+		err = a.Host.FS.RemoveAll(a.egressLockFile(o, "lifted"))
+	}
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }
 
 func holderName(holder string) error {
@@ -247,11 +316,16 @@ func (a *App) restoreHeld(ctx context.Context, o string, tight, before *string) 
 }
 
 // swapHeld makes the org's firewall.held to, if it is still from (nil for no file), and is
-// errOvertaken if it isn't. It goes on without the state lock if that can't be had in time: the
+// errOvertaken if it isn't: a restore or an edit by hand doesn't wait for lockEgress. So it is when the
+// owner has lifted what was held since the change began. It goes on without the state lock if that can't be had in time: the
 // alternative is to leave the org wider than it may be.
 func (a *App) swapHeld(ctx context.Context, o string, from, to *string) error {
 	if unlock, err := a.lock(ctx); err == nil {
 		defer unlock()
+	}
+	lifted := func() bool { return a.Exists(a.egressLockFile(o, "lifted")) }
+	if lifted() {
+		return errOvertaken
 	}
 	same := func(x, y *string) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
 	now, err := a.heldText(o)
@@ -265,15 +339,35 @@ func (a *App) swapHeld(ctx context.Context, o string, from, to *string) error {
 	case to == nil:
 		return a.Host.FS.Remove(ops.HeldFile(a, o))
 	}
-	return a.Host.FS.WriteFileAtomic(ops.HeldFile(a, o), []byte(*to), 0o644)
-}
-
-// dropHeld removes the held narrowing, whoever holds it: the owner's fw unnarrow.
-func (a *App) dropHeld(ctx context.Context, o string) error {
-	unlock, err := a.lock(ctx)
-	if err != nil {
+	if err := a.Host.FS.WriteFileAtomic(ops.HeldFile(a, o), []byte(*to), 0o644); err != nil {
 		return err
 	}
+	// Without the lock the owner can come in between: dropHeld says so first, and removes after.
+	if lifted() {
+		return errors.Join(errOvertaken, a.Host.FS.RemoveAll(ops.HeldFile(a, o)))
+	}
+	return nil
+}
+
+// dropHeld removes the held narrowing, whoever holds it, for the owner's fw unnarrow, and returns it
+// (nil for none). It doesn't wait long for a change in progress: pending is that there is one, which is
+// told not to put anything back.
+func (a *App) dropHeld(ctx context.Context, o string) (h *ops.Held, pending bool, err error) {
+	if done, err := a.lockEgress(ctx, o, egressOwnerWait); err == nil {
+		defer done()
+	} else {
+		pending = true
+	}
+	unlock, err := a.lock(ctx)
+	if err != nil {
+		return nil, pending, err
+	}
 	defer unlock()
-	return a.Host.FS.RemoveAll(ops.HeldFile(a, o))
+	if pending {
+		if err := a.Host.FS.WriteFileAtomic(a.egressLockFile(o, "lifted"), nil, 0o600); err != nil {
+			return nil, pending, err
+		}
+	}
+	h = ops.ReadHeld(a, o)
+	return h, pending, a.Host.FS.RemoveAll(ops.HeldFile(a, o))
 }

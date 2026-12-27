@@ -349,14 +349,18 @@ func (a *App) fwNarrow(ctx context.Context, o string, entries []string) error {
 // fwUnnarrow clears the narrow list, and a narrowing held through the API, and applies firewall.txt
 // again. A held one is the host's file, so it goes with the org down too.
 func (a *App) fwUnnarrow(ctx context.Context, o string) error {
-	if h := ops.ReadHeld(a, o); h != nil {
-		if err := a.dropHeld(ctx, o); err != nil {
-			return err
-		}
+	h, pending, err := a.dropHeld(ctx, o)
+	if err != nil {
+		return err
+	}
+	if h != nil {
 		sayf(a.Stdout, "lifted the narrowing held by %s\n", h.By())
-		if !a.running(ctx, o) {
-			return nil
-		}
+	}
+	if pending {
+		fmt.Fprintln(a.Stdout, "a change to what is held is still in progress: it won't put back what was held before")
+	}
+	if (h != nil || pending) && !a.running(ctx, o) {
+		return nil
 	}
 	if err := ops.NeedUp(ctx, a, o); err != nil {
 		return err

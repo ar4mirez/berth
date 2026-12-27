@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,6 +35,7 @@ type fwFake struct {
 	mute    int  // which egress question from now on gets no answer: 1 for the next one, 0 for none
 	exit    int  // what an apply that works exits with
 	onApply func()
+	mu      sync.Mutex // held by Run, but not while an apply hangs or runs onApply
 	applies int
 	held    string
 	live    string
@@ -42,6 +45,8 @@ func (f *fwFake) Run(ctx context.Context, c host.Cmd) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	line, out, code := strings.Join(c.Args, " "), "", 0
 	switch {
 	case strings.HasPrefix(line, "docker ps "):
@@ -50,12 +55,16 @@ func (f *fwFake) Run(ctx context.Context, c host.Cmd) error {
 		}
 	case strings.HasSuffix(line, contract.FirewallScript+" apply"):
 		f.applies++
-		if f.onApply != nil {
-			f.onApply()
+		if hook := f.onApply; hook != nil {
+			f.mu.Unlock()
+			hook()
+			f.mu.Lock()
 		}
 		if f.hang > 0 {
 			f.hang--
+			f.mu.Unlock()
 			<-ctx.Done()
+			f.mu.Lock()
 			return ctx.Err()
 		}
 		if f.fail > 0 {
@@ -65,6 +74,9 @@ func (f *fwFake) Run(ctx context.Context, c host.Cmd) error {
 		}
 		f.refresh()
 		code = f.exit
+	case strings.HasSuffix(line, contract.FirewallScript+" unnarrow"):
+		f.owner = false
+		f.refresh()
 	case strings.HasPrefix(line, "docker exec claude-t-acme sh -c ") && strings.Contains(line, contract.EgressHeader):
 		if f.mute > 0 {
 			if f.mute--; f.mute == 0 {
@@ -441,5 +453,234 @@ func TestEgressUndo(t *testing.T) {
 				t.Errorf("after a refresh: %s\n%s", f.live, f.held)
 			}
 		})
+	}
+}
+
+// another is a second berth on the same state root and container.
+func another(a *App) *App {
+	return New(a.State, a.Host, nil, &bytes.Buffer{}, &bytes.Buffer{}, func(string) string { return "" })
+}
+
+// gate stops the nth apply from now until release, and then makes it fail. started is closed once it is there.
+func (f *fwFake) gate(nth int) (started chan struct{}, release func()) {
+	started, open := make(chan struct{}), make(chan struct{})
+	var n atomic.Int32
+	f.onApply = func() {
+		if int(n.Add(1)) == nth {
+			close(started)
+			<-open
+			f.mu.Lock()
+			f.fail = 1
+			f.mu.Unlock()
+		}
+	}
+	return started, sync.OnceFunc(func() { close(open) })
+}
+
+// inBackground runs change, and gives its error.
+func inBackground(change func() error) chan error {
+	c := make(chan error, 1)
+	go func() { c <- change() }()
+	return c
+}
+
+// answered waits for a background change's answer.
+func answered(t *testing.T, c chan error) error {
+	t.Helper()
+	select {
+	case err := <-c:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("no answer")
+		return nil
+	}
+}
+
+// soon gives a change that doesn't wait for its turn the time to answer.
+func soon(c chan error) {
+	select {
+	case err := <-c:
+		c <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// TestEgressOverlapPut: a PUT repeated while the first one is still applying isn't undone when that one
+// fails: once it answers 200, its narrowing is in force. Other commands don't wait for either.
+func TestEgressOverlapPut(t *testing.T) {
+	a, f, _ := egressApp(t)
+	b := another(a)
+	put := func(a *App) func() error {
+		return func() error {
+			_, err := a.HoldEgress(t.Context(), "t-acme", "run-1", []string{"example.com"})
+			return err
+		}
+	}
+	started, release := f.gate(1)
+	defer release()
+	first := inBackground(put(a))
+	<-started
+	second := inBackground(put(b))
+	soon(second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if unlock, err := another(a).lock(ctx); err != nil {
+		t.Errorf("the state root is locked during an apply: %v", err)
+	} else {
+		unlock()
+	}
+	release()
+	if err := answered(t, first); !ops.IsKind(err, ops.KindCommand) {
+		t.Errorf("the first: %v", err)
+	}
+	if err := answered(t, second); err != nil {
+		t.Errorf("the second: %v", err)
+	}
+	want := heldBy + "run-1\nprovider anthropic\nexample.com\n"
+	if f.onHost(t) != want || f.held+"\n" != want {
+		t.Errorf("on the host:\n%s\nin force:\n%s", f.onHost(t), f.held)
+	}
+}
+
+// TestEgressOverlapOwner: what the owner lifts with fw unnarrow while a change is applying, or being
+// undone, stays lifted when that change fails.
+func TestEgressOverlapOwner(t *testing.T) {
+	defer func(d time.Duration) { egressOwnerWait = d }(egressOwnerWait)
+	egressOwnerWait = 50 * time.Millisecond
+	const one = heldBy + "run-1\nprovider anthropic\nexample.com\n"
+	put := func(a *App) error {
+		_, err := a.HoldEgress(t.Context(), "t-acme", "run-2", []string{"pypi.org"})
+		return err
+	}
+	del := func(a *App) error { _, err := a.LiftEgress(t.Context(), "t-acme", "run-1"); return err }
+	for _, c := range []struct {
+		name   string
+		change func(*App) error
+		before string
+		undo   bool // the owner comes while the change is being undone
+	}{
+		{"put", put, "", false},
+		{"put over another", put, one, false},
+		{"delete", del, one, false},
+		{"put, being undone", put, "", true},
+		{"put over another, being undone", put, one, true},
+		{"delete, being undone", del, one, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, f, _ := egressApp(t)
+			if c.before != "" {
+				if err := os.WriteFile(f.file, []byte(c.before), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				f.refresh()
+			}
+			nth := 1
+			if c.undo {
+				nth, f.fail = 2, 1
+			}
+			started, release := f.gate(nth)
+			defer release()
+			change := inBackground(func() error { return c.change(a) })
+			<-started
+			if err := another(a).Fw(t.Context(), "t-acme", []string{"unnarrow"}); err != nil {
+				t.Errorf("unnarrow: %v", err)
+			}
+			release()
+			if err := answered(t, change); err == nil {
+				t.Error("the change that failed says it worked")
+			}
+			f.refresh()
+			if f.onHost(t) != "" || f.held != "" || f.live != "on 42" {
+				t.Errorf("held after the owner lifted it: %s\n%s", f.live, f.onHost(t))
+			}
+			f.onApply = nil
+			if err := put(a); err != nil || !strings.Contains(f.held, "holder run-2") {
+				t.Errorf("a PUT after that: %v", err)
+			}
+			f.fail = 1
+			if _, err := a.LiftEgress(t.Context(), "t-acme", "run-2"); err == nil || !strings.Contains(f.onHost(t), "holder run-2") {
+				t.Errorf("a DELETE after that isn't undone: %v\n%s", err, f.onHost(t))
+			}
+		})
+	}
+}
+
+// TestEgressOverlapDelete: a DELETE repeated while the first one is applying waits for it, and answers
+// 200 only once its holder holds nothing.
+func TestEgressOverlapDelete(t *testing.T) {
+	for _, again := range []bool{false, true} { // whether the second one fails too
+		a, f, _ := egressApp(t)
+		if _, err := a.HoldEgress(t.Context(), "t-acme", "run-1", []string{"example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		held := f.onHost(t)
+		started, release := f.gate(1)
+		defer release()
+		if again {
+			gated, n := f.onApply, atomic.Int32{}
+			f.onApply = func() {
+				gated()
+				if n.Add(1) == 3 { // after the first one's, and its undo's
+					f.mu.Lock()
+					f.fail = 1
+					f.mu.Unlock()
+				}
+			}
+		}
+		del := func(a *App) func() error {
+			return func() error { _, err := a.LiftEgress(t.Context(), "t-acme", "run-1"); return err }
+		}
+		first := inBackground(del(a))
+		<-started
+		second := inBackground(del(another(a)))
+		soon(second)
+		release()
+		if err := answered(t, first); err == nil {
+			t.Error("the first one says it worked")
+		}
+		err, want := answered(t, second), ""
+		if again {
+			want = held
+		}
+		if (err != nil) != again || f.onHost(t) != want || f.held != strings.TrimRight(want, "\n") {
+			t.Errorf("the second one (fails: %v): %v\non the host:\n%s\nin force:\n%s", again, err, f.onHost(t), f.held)
+		}
+	}
+}
+
+// TestEgressOverlapBusy: a change that doesn't get its turn, or whose caller leaves before it does,
+// changes nothing.
+func TestEgressOverlapBusy(t *testing.T) {
+	defer func(d time.Duration) { egressWait = d }(egressWait)
+	a, f, _ := egressApp(t)
+	if _, err := a.HoldEgress(t.Context(), "t-acme", "run-1", []string{"example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := assets.Materialize(a.Host.FS, a.State.Home.Path); err != nil {
+		t.Errorf("berth's own files don't go beside the lock: %v", err)
+	}
+	done, err := another(a).lockEgress(t.Context(), "t-acme", time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	before, n := f.onHost(t), f.applies
+	for name, change := range map[string]func(context.Context) error{
+		"put":    func(ctx context.Context) error { _, err := a.HoldEgress(ctx, "t-acme", "run-2", nil); return err },
+		"delete": func(ctx context.Context) error { _, err := a.LiftEgress(ctx, "t-acme", "run-1"); return err },
+	} {
+		egressWait = 50 * time.Millisecond
+		if err := change(t.Context()); !ops.IsKind(err, ops.KindState) || !strings.Contains(err.Error(), "in progress") {
+			t.Errorf("%s: %v", name, err)
+		}
+		egressWait = time.Minute
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		if err := change(ctx); !errors.Is(err, context.DeadlineExceeded) || ops.IsKind(err, ops.KindState) {
+			t.Errorf("%s, the caller gone: %v", name, err)
+		}
+		cancel()
+		if f.onHost(t) != before || f.applies != n {
+			t.Errorf("%s changed something: %d applies\n%s", name, f.applies-n, f.onHost(t))
+		}
 	}
 }
