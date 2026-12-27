@@ -214,8 +214,12 @@ func (m *Model) detailView() (body, keys string) {
 		b.WriteString("  live: " + live + "\n\n")
 		if n := d.Firewall.Narrow; n != nil {
 			switch {
+			case !n.Applied && n.Holder != "" && d.Firewall.Live == nil:
+				b.WriteString("  A NARROWING HELD BY " + n.Holder + " applies when the org starts, unless lifted: berth fw " + m.open + " unnarrow\n\n")
 			case !n.Applied:
 				b.WriteString("  A NARROW OR UNNARROW DID NOT FINISH: the firewall in force may not match what is shown. Apply it with: berth fw " + m.open + " reload\n\n")
+			case n.Holder != "":
+				b.WriteString("  NARROWED, held by " + n.Holder + ": only " + yes(len(n.Entries) == 0, "nothing", strings.Join(n.Entries, " ")) + ", as far as the entries below have it, until its holder lifts it, or: berth fw " + m.open + " unnarrow.\n\n")
 			case len(n.Entries) == 0:
 				b.WriteString("  NARROWED: nothing is allowed: the narrow list can't be read. The entries below are ignored until berth fw " + m.open + " unnarrow.\n\n")
 			default:

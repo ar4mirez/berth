@@ -116,6 +116,11 @@ var mcpRules = append(append([]Rule{
 	{Bin: "docker", Match: `^exec -u node claude-acme sh -c env -u CLAUDE_CODE_OAUTH_TOKEN claude auth status`, Stdout: authStatusOcto},
 	{Bin: "docker", Match: `^exec -u node claude-acme sh -c gh api user`, Stdout: "octo-acme\n"},
 	{Bin: "docker", Match: `init-firewall\.sh presets$`, Stdout: "@python     pypi.org files.pythonhosted.org\n"},
+	// What the container says of its egress: pypi.org is in the allowlist, evil.example isn't.
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh evil\.example$`, Stdout: "berth-egress v1\nprovider anthropic\nrefused evil.example\nlive on 12\n"},
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh pypi\.org$`, Stdout: "berth-egress v1\nprovider anthropic\nlive on 12\n"},
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh$`, Stdout: "berth-egress v1\nprovider anthropic\nlive on 1 narrowed\n" +
+		"held # berth held narrowing v1\nheld holder run-1\nheld provider anthropic\nheld pypi.org\nreach name pypi.org\n"},
 	{Bin: "docker", Match: `^logs --tail 2 claude-acme$`, Stdout: "firewall: ON (12 allowlisted networks)\nclaude-env[acme]: ready\n"},
 	{Bin: "systemctl", Match: `show-environment`, Exit: 1},
 	{Bin: "crontab", Match: `^-l$`, Exit: 1},
@@ -204,6 +209,7 @@ func TestBerthMCPConformance(t *testing.T) {
 		"remote_status":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.remote/v1"`, `"state":"on"`}},
 		"org_logs":         {map[string]any{"org": "acme", "lines": 2}, []string{`"org":"acme"`, `"claude-env[acme]: ready"`}},
 		"firewall_show":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall/v1"`, `"live":"on (12 entries)"`}},
+		"egress_show":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.egress/v1"`, `"supported":true`, `"hosts":["pypi.org"]`}},
 		"firewall_presets": {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-presets/v1"`, `"name":"@python"`}},
 		"firewall_asks":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-asks/v1"`, `"asks":[]`}},
 		"asks_all":         {map[string]any{}, []string{`"schema":"berth.asks/v1"`}},

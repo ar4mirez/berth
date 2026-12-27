@@ -3,6 +3,8 @@
 #   init-firewall.sh apply               (re)build the allowlist and rules; safe to run anytime
 #   init-firewall.sh narrow <entry>...   replace the allowlist with these, and apply (below)
 #   init-firewall.sh unnarrow            clear the narrow list, and apply firewall.txt again
+#   init-firewall.sh egress [<entry>...] what is in force, and which of these entries the allowlist
+#                                        doesn't hold (below); changes nothing
 #   init-firewall.sh presets             list available @presets
 #   init-firewall.sh proxy               (entrypoint.sh) start the egress proxy if it isn't running
 # File format: one entry per line. `mode on|off`, a domain (or `*.domain`), an IPv4 address or range,
@@ -35,6 +37,13 @@
 # list is root's, in the container's own layer: it outlives the 5-minute refresh, a restart of the
 # container and whoever set it, and is gone when the container is recreated. A list that can't be
 # read, or has a line that can't be used, allows nothing at all.
+#
+# A narrowing held through berth's API (PUT /v1/orgs/<org>/egress/<holder>) is enforced the same way,
+# from /config/firewall.held, which the host writes: it is there again when the container is recreated.
+# Unlike the owner's narrow list it can only take away. At every apply its entries are held against
+# what is allowed without it (firewall.txt, GitHub, npm and the model provider, or the owner's narrow
+# list while there is one; not what was allowed once), and a host that isn't there any more, or that
+# the owner denied, is dropped. It holds with `mode off` too. One that can't be read allows nothing.
 set -euo pipefail
 [ "$EUID" != 0 ] || . /usr/local/lib/claude-env/root-path.sh
 set -f   # entries are split on spaces and may hold a `*`: never expand them against the filesystem
@@ -43,7 +52,12 @@ CONF=/config/firewall.txt
 STATUS=/run/firewall.status
 NARROW=/var/lib/berth-firewall/narrow      # not under /run: some engines make that a tmpfs
 NARROW_HEADER="# berth fw narrow v1"       # its first line; "provider <name> [region]" is the second
-NARROW_BUILT=/run/berth-firewall.built     # the narrow list the "allowed-narrow" set was built from
+NARROW_BUILT=/run/berth-firewall.built     # the hosts the "allowed-narrow" set was built from
+HELD_CONF=/config/firewall.held            # a narrowing held through the API; the host's to write
+HELD_HEADER="# berth held narrowing v1"    # its first line; then "holder <name>" and "provider <name> [region]"
+HELD_IN_FORCE=/run/berth-firewall.held     # that file as the rules in force have it, then "dropped <host>" lines
+HOLDER_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+DENY_CONF=/config/firewall.deny            # what the owner said no to
 ONCE_CONF=/config/firewall.once            # what the owner allowed for a while
 ONCE_ACTIVE=/run/berth-firewall.once       # the once entries in force at the last apply
 ONCE_MARKED=/run/berth-firewall.marked     # there once a "mode off" answered once has marked connections
@@ -225,10 +239,11 @@ proxy_ensure() {
   tail -n 5 "$DNS_LOG/egress-proxy.log" 2>/dev/null | sed 's/^/firewall:   /' >&2 || true
   return 0
 }
-usage() { echo "usage: init-firewall.sh [apply | narrow <entry>... | unnarrow | presets | proxy]" >&2; exit 2; }
+usage() { echo "usage: init-firewall.sh [apply | narrow <entry>... | unnarrow | egress [<entry>...] | presets | proxy]" >&2; exit 2; }
 cmd="${1:-apply}"; [ $# -eq 0 ] || shift
 case "$cmd" in
   apply|unnarrow|proxy) [ $# -eq 0 ] || usage ;;
+  egress) ;;
   narrow)
     [ $# -gt 0 ] || usage
     # All or nothing: a list with an entry that can't be used changes nothing.
@@ -262,10 +277,13 @@ fi
 # One apply at a time (#149). A change from the host can arrive while the container's own refresh
 # runs (entrypoint.sh), and two runs rebuilding the sets and restarting dnsmasq at once leave
 # neither's result: the second one's dnsmasq found the first one's still on port 53.
-exec 9>/run/firewall.lock
-if ! flock -w 120 9; then
-  echo "firewall: another apply has been running for two minutes; this one was not applied" >&2
-  exit 1
+# `egress` only reads, so it doesn't wait for one.
+if [ "$cmd" != egress ]; then
+  exec 9>/run/firewall.lock
+  if ! flock -w 120 9; then
+    echo "firewall: another apply has been running for two minutes; this one was not applied" >&2
+    exit 1
+  fi
 fi
 
 mode=on; entries="$BASE"; provider="$ANTHROPIC"; provider_spec=anthropic
@@ -332,6 +350,119 @@ if [ -e "$NARROW" ] || [ -L "$NARROW" ]; then
   fi
 fi
 [ -n "$narrowed" ] || entries+=" $provider"
+
+# --- A held narrowing ----------------------------------------------------------------------------
+# ip_range <address or range>: sets range_from and range_to; fails for one the firewall can't use
+# (ipset takes no /0), which allows nothing and so holds nothing.
+ip_range() {
+  local bits=32 a b c d o n size
+  [[ "$1" != */* ]] || bits=${1#*/}
+  [[ "$bits" =~ ^[1-9][0-9]?$ ]] && [ "$bits" -le 32 ] || return 1
+  IFS=. read -r a b c d <<<"${1%/*}"
+  for o in "$a" "$b" "$c" "$d"; do [[ "$o" =~ ^(0|[1-9][0-9]{0,2})$ ]] && [ "$o" -le 255 ] || return 1; done
+  n=$(( (a << 24) + (b << 16) + (c << 8) + d )); size=$(( 1 << (32 - bits) ))
+  range_from=$(( n - n % size )); range_to=$(( range_from + size - 1 ))
+}
+# The ceiling: what is allowed without the held narrowing, which can't hold anything else. What was
+# allowed once isn't in it: a run isn't given for as long as it lasts what the owner gave for an hour.
+declare -A ceil_name=() ceil_denied=()
+ceil_from=(); ceil_to=()
+ceiling() {
+  local e l
+  for e in $entries; do
+    if [[ "$e" =~ $IP_RE ]]; then
+      ! ip_range "$e" || { ceil_from+=("$range_from"); ceil_to+=("$range_to"); }
+    elif [[ "$e" =~ $NAME_RE ]]; then e="${e#\*.}"; ceil_name[${e,,}]=1
+    fi
+  done
+  [ -f "$DENY_CONF" ] || return 0
+  while read -r l || [ -n "$l" ]; do
+    l="${l%%#*}"; l="${l//[[:space:]]/}"; l="${l#\*.}"
+    [ -z "$l" ] || ceil_denied[${l,,}]=1
+  done < "$DENY_CONF"
+}
+# covered <host>: whether the ceiling has it: a name by itself or by a name it is under, an address
+# or a range by one that has all of it.
+covered() {
+  local h="${1#\*.}" i
+  h="${h,,}"
+  [ -z "${ceil_denied[$h]:-}" ] || return 1
+  if [[ "$h" =~ $IP_RE ]]; then
+    ip_range "$h" || return 1
+    for i in "${!ceil_from[@]}"; do
+      [ "$range_from" -lt "${ceil_from[$i]}" ] || [ "$range_to" -gt "${ceil_to[$i]}" ] || return 0
+    done
+    return 1
+  fi
+  while [ -z "${ceil_name[$h]:-}" ]; do
+    case "$h" in *.*) h="${h#*.}" ;; *) return 1 ;; esac
+  done
+}
+# hosts_of <entry> <provider's hosts>: sets hosts to what an entry of a held narrowing stands for.
+hosts_of() {
+  narrow_entry "$1" || return 1
+  case "$1" in
+    @provider) hosts="$2" ;;
+    @*) hosts="${PRESETS[${1#@}]}" ;;
+    *) hosts="$1" ;;
+  esac
+}
+ceiling
+
+# `egress [<entry>...]`: for berth, before it holds a narrowing and to say what is in force. The first
+# line tells it that this image can. Then "owner-narrow" (the owner's own narrow list is in force),
+# "provider <spec>" (what @provider would stand for), "refused <entry>" for each entry given that the
+# ceiling doesn't hold whole, and what the last apply left: "live <status>", "held <line>", "reach <line>".
+if [ "$cmd" = egress ]; then
+  echo "berth-egress v1"
+  [ -z "$narrowed" ] || echo owner-narrow
+  echo "provider $provider_spec"
+  for e in "$@"; do
+    ok=1
+    if hosts_of "$e" "$provider"; then
+      for h in $hosts; do covered "$h" || ok=""; done
+    else ok=""
+    fi
+    [ -n "$ok" ] || echo "refused $e"
+  done
+  [ ! -f "$STATUS" ] || sed 's/^/live /' "$STATUS"
+  [ ! -f "$HELD_IN_FORCE" ] || sed 's/^/held /' "$HELD_IN_FORCE"
+  [ ! -f "$PROXY_POLICY" ] || sed -n -E 's/^(name|ip|deny) /reach &/p' "$PROXY_POLICY"
+  exit 0
+fi
+
+# read_held: sets entries to what of the held narrowing the ceiling still has, and dropped to the rest;
+# fails if it can't use all of it.
+held=""; holder=""; held_text=""; dropped=()
+read_held() {
+  local line n=0 word pname pregion rest provided="" list="" hosts h
+  [ -f "$HELD_CONF" ] && held_text=$(cat "$HELD_CONF") || return 1
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case $n in
+      1) [ "$line" = "$HELD_HEADER" ] || return 1 ;;
+      2) holder="${line#holder }"
+         [ "$line" = "holder $holder" ] && [[ "$holder" =~ $HOLDER_RE ]] || { holder=""; return 1; } ;;
+      3) read -r word pname pregion rest <<< "$line"
+         [ "$word" = provider ] && [ -z "$rest" ] && provided=$(provider_hosts "$pname" "$pregion") || return 1 ;;
+      *) hosts_of "$line" "$provided" || return 1
+         for h in $hosts; do
+           if covered "$h"; then list+=" $h"; else dropped+=("$h"); fi
+         done ;;
+    esac
+  done <<< "$held_text"
+  [ $n -ge 3 ] || return 1   # no entries at all is a narrowing to nothing
+  entries="$list"
+}
+# As with the narrow list, whatever is at that path counts as one.
+if [ -e "$HELD_CONF" ] || [ -L "$HELD_CONF" ]; then
+  held=1; narrowed=1; mode=on
+  if ! read_held; then
+    narrow_bad=1; entries=""; dropped=()
+    echo "firewall: WARNING the held narrowing $HELD_CONF can't be used: nothing is allowed. Lift it: berth fw unnarrow ${ORG:-<org>}" >&2
+  fi
+  [ ${#dropped[@]} -eq 0 ] || echo "firewall: WARNING ${holder:-the held narrowing} holds what isn't allowed any more, dropped: ${dropped[*]}" >&2
+fi
 # What the owner allowed for a while, and hasn't expired. A narrow list stands in for it too. A
 # line that can't be used allows nothing.
 once=""; once_hosts=""; once_off=""; once_off_until=0
@@ -577,10 +708,15 @@ dns_setup() {  # dns_setup <domain>...: (re)start dnsmasq for these names, point
 }
 # A narrow list that isn't the one the sets were built from starts from nothing: no address learned
 # for another list stays, and dnsmasq restarts so that its cache can't hold one back from the set.
+# It is told by its hosts, not by its file: a host dropped from a held narrowing makes it another list.
 fresh=""
-if [ -n "$narrowed" ] && ! cmp -s "$NARROW" "$NARROW_BUILT"; then
+narrow_hosts=$(printf '%s\n' "# narrowed to" $entries)
+if [ -n "$narrowed" ] && [ "$narrow_hosts" != "$(cat "$NARROW_BUILT" 2>/dev/null)" ]; then
   fresh=1
-  rm -f "$NARROW_BUILT"
+  # What a run that dies half way leaves must not reach more than before it: without a policy the
+  # egress proxy, the only way to a name, allows nothing. The next apply writes it again.
+  trap 'case $? in 0|3) ;; *) rm -f "$PROXY_POLICY" ;; esac' EXIT
+  rm -f "$NARROW_BUILT" "$HELD_IN_FORCE"
   echo "on 0 narrowed (not applied yet)" > "$STATUS"   # what stays if this run dies half way
   dns_stop
   rm -f /run/berth-dnsmasq.conf
@@ -616,7 +752,6 @@ dns_setup "${domains[@]}" "${once_domains[@]}"
 # What the proxy decides by, from the same lists as the rules below: the allowlist (or the narrow
 # list), what was allowed once and until when, and what the owner denied. Written whole and moved
 # into place. Without it the proxy allows nothing.
-DENY_CONF=/config/firewall.deny
 write_policy() {
   local e l
   {
@@ -636,8 +771,9 @@ write_policy() {
       echo "ip $e"
     done
     for e in "${once_ips[@]}"; do echo "ip $e ${once_until[$e]:-1}"; done
-    # A denial holds whatever else allows the name, but a narrow list is the owner's own list.
-    if [ -z "$narrowed" ] && [ -f "$DENY_CONF" ]; then
+    # A denial holds whatever else allows the name, but a narrow list is the owner's own list. A held
+    # narrowing isn't.
+    if { [ -z "$narrowed" ] || [ -n "$held" ]; } && [ -f "$DENY_CONF" ]; then
       while read -r l || [ -n "$l" ]; do
         l="${l%%#*}"; l="$(echo "$l" | xargs)"
         [[ "$l" =~ $NAME_RE ]] && ! [[ "$l" =~ $IP_RE ]] && echo "deny $l" || true
@@ -675,6 +811,12 @@ finish() {
   if [ -z "${dns_ok-unchecked}" ] || ! dns_answers; then
     problems+="${problems:+, }DNS not answering"
     echo "firewall: WARNING DNS isn't answering: names can't be resolved in this container (resolvers: $(dns_upstreams | tr '\n' ' '))" >&2
+  fi
+  if [ -n "$held" ] && [ -z "$narrow_bad" ]; then
+    { printf '%s\n' "$held_text"; [ ${#dropped[@]} -eq 0 ] || printf 'dropped %s\n' "${dropped[@]}"; } > "$HELD_IN_FORCE.new"
+    chmod 644 "$HELD_IN_FORCE.new"; mv -f "$HELD_IN_FORCE.new" "$HELD_IN_FORCE"
+  else
+    rm -f "$HELD_IN_FORCE"
   fi
   printf '%s\n%s\n' "$1" "$problems" > "$STATUS_PARTS"
   [ -z "$proxy_down" ] || problems+="${problems:+, }$proxy_down"
@@ -908,7 +1050,11 @@ if [ -z "$narrowed" ]; then
   drop_narrow_sets
   finish "on $n" "ON ($n allowlisted networks)"
 fi
-[ -n "$fresh" ] && [ -n "$dns_ok" ] && cp "$NARROW" "$NARROW_BUILT" 2>/dev/null || true
-only="nothing"
+if [ -n "$fresh" ] && [ -n "$dns_ok" ]; then printf '%s\n' "$narrow_hosts" > "$NARROW_BUILT"; fi
+only=""
+if [ -n "$held" ]; then
+  [ -n "$narrow_bad" ] || only="$(tail -n +4 <<<"$held_text" | paste -sd ' ')"
+  finish "on $n narrowed" "NARROWED ($n allowlisted networks), held by ${holder:-an unreadable file}: only ${only:-nothing}, as far as the allowlist has it, until its holder lifts it, or: berth fw unnarrow ${ORG:-<org>}"
+fi
 [ -n "$narrow_bad" ] || only="$(tail -n +3 "$NARROW" | paste -sd ' ')"
-finish "on $n narrowed" "NARROWED ($n allowlisted networks): only $only; firewall.txt is ignored until: berth fw unnarrow ${ORG:-<org>}"
+finish "on $n narrowed" "NARROWED ($n allowlisted networks): only ${only:-nothing}; firewall.txt is ignored until: berth fw unnarrow ${ORG:-<org>}"

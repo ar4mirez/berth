@@ -128,6 +128,21 @@ func (c *Client) FirewallUnnarrow(ctx context.Context, org string) (out mcpsrv.F
 	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, nil, &out)
 }
 
+// EgressShow is GET /v1/orgs/{org}/egress: What an org's container can reach now: the hosts, and the narrowing in force with its holder, if there is one.
+func (c *Client) EgressShow(ctx context.Context, org string) (out ops.Egress, err error) {
+	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/egress", nil, nil, &out)
+}
+
+// EgressHold is PUT /v1/orgs/{org}/egress/{holder}: Narrow a running org's egress for one run, until its holder lifts it: the container reaches only these hosts, each of which the org's allowlist must have already.
+func (c *Client) EgressHold(ctx context.Context, org string, holder string, hosts []string) (out ops.Egress, err error) {
+	return out, c.do(ctx, "PUT", "/v1/orgs/"+url.PathEscape(org)+"/egress/"+url.PathEscape(holder), nil, map[string]any{"hosts": hosts}, &out)
+}
+
+// EgressLift is DELETE /v1/orgs/{org}/egress/{holder}: Lift an org's egress narrowing, if this holder holds it: the org's allowlist applies again.
+func (c *Client) EgressLift(ctx context.Context, org string, holder string) (out ops.Egress, err error) {
+	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/egress/"+url.PathEscape(holder), nil, nil, &out)
+}
+
 // ReposList is GET /v1/orgs/{org}/repos: An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered.
 func (c *Client) ReposList(ctx context.Context, org string) (out ops.Repos, err error) {
 	return out, c.do(ctx, "GET", "/v1/orgs/"+url.PathEscape(org)+"/repos", nil, nil, &out)

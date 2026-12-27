@@ -390,6 +390,8 @@ func Status(k ops.Kind) int {
 		return http.StatusForbidden
 	case ops.KindNotRunning, ops.KindState, ops.KindStarting:
 		return http.StatusConflict
+	case ops.KindUnsupported:
+		return http.StatusNotImplemented
 	}
 	return http.StatusInternalServerError
 }

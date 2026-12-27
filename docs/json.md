@@ -69,6 +69,7 @@ from it; a field that may be `null` says so.
 | `berth.remote/v1` | `account remote status <org>` | [`remote.v1.json`](schemas/remote.v1.json) |
 | `berth.env/v1` | `env ls <org>` | [`env.v1.json`](schemas/env.v1.json) |
 | `berth.firewall/v1` | `fw show <org>` | [`firewall.v1.json`](schemas/firewall.v1.json) |
+| `berth.egress/v1` | `GET /v1/orgs/{org}/egress` (the API, not a command) | [`egress.v1.json`](schemas/egress.v1.json) |
 | `berth.firewall-presets/v1` | `fw presets <org>` | [`firewall-presets.v1.json`](schemas/firewall-presets.v1.json) |
 | `berth.firewall-test/v1` | `fw test <org> [host...]` | [`firewall-test.v1.json`](schemas/firewall-test.v1.json) |
 | `berth.firewall-asks/v1` | `fw asks <org>` | [`firewall-asks.v1.json`](schemas/firewall-asks.v1.json) |
@@ -133,6 +134,7 @@ $ berth --output json info nope
 | `starting` | the org's container is still starting (its supervised processes aren't ready yet); try again in a few seconds |
 | `refused` | berth won't do it: `--read-only`, or an org ccenv manages |
 | `state` | the org's own state is incomplete (no ports in `org.env`, never started, …) |
+| `unsupported` | the org's container can't do it, because its image is from before it; nothing changed |
 | `command` | a command berth ran (docker, systemctl, …) failed; `code` is its exit code |
 | `failed` | anything else |
 
@@ -260,8 +262,31 @@ shows the same case as `(listed but missing)`.
 - `live` is the running container's `/run/firewall.status` (`on <N>` or `off`). It's `unknown` if it can't be read,
   and `null` when the org is down. A note in parentheses follows when the list applied with a problem:
   `on 187 (1 skipped)`, `on 187 (dnsmasq isn't running, DNS not answering)`, `on 187 (egress proxy down)`.
-- `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"provider": "anthropic", "entries": ["@provider", "proxy.golang.org"], "applied": true}`, and `live` then reads `on 14 narrowed`. `provider` is the provider an `@provider` entry stands for. `applied` is `false` while a narrow or unnarrow hasn't finished (`live` reads `on 0 narrowed (not applied yet)`): the rules in force may not match the list. It is `null` when there is none, or the org is down. A list the container can't read is `{"provider": "", "entries": [], "applied": true}`: nothing is allowed.
+- `narrow` is the [narrow list](guides/firewall.md#narrowing-for-a-while) in force in the running container, in place of `entries`: `{"holder": "", "provider": "anthropic", "entries": ["@provider", "proxy.golang.org"], "dropped": [], "owner_list": false, "applied": true}`, and `live` then reads `on 14 narrowed`. `provider` is the provider an `@provider` entry stands for. `applied` is `false` while a narrow or unnarrow hasn't finished (`live` reads `on 0 narrowed (not applied yet)`): the rules in force may not match the list. It is `null` when there is none, or the org is down. A list the container can't read has `"provider": ""` and no entries: nothing is allowed.
+  A [held narrowing](guides/firewall.md#held-narrowings) is there too, with its `holder` (`""` for the owner's own list), also while the org is down (`applied` is `false` then). `dropped` are the hosts of it that the allowlist doesn't have any more, which aren't reachable. `owner_list` is `true` when the owner's own narrow list is in force as well: only what both have is reachable.
 - An empty allowlist is `"entries": []` with exit 0. The text output exits 1 in that case, as ccenv does.
+
+## `berth.egress/v1`: `GET /v1/orgs/{org}/egress`
+
+What an org's container can reach now. The `PUT` and `DELETE` of a [held narrowing](guides/firewall.md#held-narrowings) answer with it too.
+
+```json
+{
+  "schema": "berth.egress/v1",
+  "org": "acme",
+  "state": "narrowed",
+  "supported": true,
+  "narrowing": { "holder": "run-42", "provider": "anthropic", "entries": ["proxy.golang.org"], "dropped": [], "owner_list": false, "applied": true },
+  "hosts": ["proxy.golang.org"],
+  "live": "on 1 narrowed"
+}
+```
+
+- `state` is `narrowed`, `allowlist` (the org's whole allowlist is in force), `off` (the firewall is: everything is reachable), `down` (the org is) or `unknown` (the container didn't say).
+- `supported` is whether the running container can hold a narrowing: `false` for an image from before them, `null` when the org is down.
+- `narrowing` is `berth.firewall/v1`'s `narrow`.
+- `hosts` are the names (each with every name under it) and addresses that are reachable, with presets and the provider written out. It is `[]` when nothing is, when `state` is `off` or `down`, and when `supported` is `false`.
+- `live` is as in `berth.firewall/v1`.
 
 ## `berth.hosts/v1`: `host ls`
 

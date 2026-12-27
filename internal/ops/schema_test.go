@@ -141,6 +141,8 @@ func TestDocumentsValidate(t *testing.T) {
 		Processes{Schema: "berth.processes/v1", Org: "acme", Processes: []ProcessInfo{proc}}, procDoc,
 		PlacementKeys{Schema: "berth.placement-keys/v1", Keys: []placement.PublicKey{{ID: "0123456789abcdef", Alg: "Ed25519", PublicKey: "MCowBQYDK2VwAyEA", NotAfter: "2026-12-04T18:15:00Z"}}},
 		Asks{Schema: "berth.firewall-asks/v1", Org: "acme", Recording: &started2, More: 1, Asks: []Ask{ask}},
+		Egress{Schema: "berth.egress/v1", Org: "acme", State: EgressNarrowed, Supported: &started2, Live: &started, Hosts: []string{"example.com"},
+			Narrowing: &FirewallNarrow{Holder: "run-1", Provider: "anthropic", Entries: []string{"example.com"}, Dropped: []string{"pypi.org"}, Applied: true}},
 		OrgAsks{Schema: "berth.asks/v1", Orgs: []Asks{{Schema: "berth.firewall-asks/v1", Org: "acme", Asks: []Ask{}}}},
 		Tools{Schema: "berth.tools/v1", Org: "acme", Tools: []PinnedTool{{Name: "gadget", Source: "github:acme/gadget", Version: "1.4.2", Installed: true}}}}
 	for _, e := range events {

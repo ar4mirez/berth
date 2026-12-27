@@ -23,6 +23,9 @@ const (
 	// KindStarting: the org's container is still starting (its supervisor isn't ready yet): the
 	// same call shortly after succeeds.
 	KindStarting Kind = "starting"
+	// KindUnsupported: the org's container is from before what is asked for, and can't do it until it is
+	// recreated: not a failure of something it can do.
+	KindUnsupported Kind = "unsupported"
 	// KindState: the org's own state is incomplete or inconsistent.
 	KindState Kind = "state"
 	// KindCommand: a command the operation ran (docker, systemctl, …) failed.

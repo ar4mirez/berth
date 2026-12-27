@@ -70,6 +70,7 @@ uses to refuse writes under `--read-only`.
 | `remote_status` | Remote Control in a running org | |
 | `org_logs` | the last lines of an org's container log (100 by default, at most 1000) | |
 | `firewall_show`, `firewall_presets`, `firewall_test` | the allowlist and live status; the presets; whether the org can reach a host now | |
+| `egress_show` | what an org's container can reach now, and who [holds it narrowed](firewall.md#held-narrowings) | |
 | `firewall_asks`, `asks_all` | what the firewall refused or was asked to open and the owner hasn't answered, for one org or all | |
 | `repos_list` | registered repos, their state, and what isn't registered | |
 | `checkouts_list` | an org's [managed checkouts](../repo-policy.md#managed-checkouts), and whether each is active | |
@@ -106,6 +107,7 @@ uses to refuse writes under `--read-only`.
 
 - destroying an org, which can't be undone (the `admin` scope);
 - [narrowing an org's firewall](firewall.md#narrowing-for-a-while), or clearing that: the list is the caller's to choose, and clearing it widens (the `admin` scope);
+- [holding an org to a run's hosts](firewall.md#held-narrowings), or lifting that: it is for what runs the agent, which could otherwise lift its own (the `write` scope);
 - [answering an ask](firewall.md#asks), or widening a firewall at all: no MCP server may, whatever its flags or the token it is reached with;
 - hosts: adding, removing and guarding them, and rotating berth's key on one. They are the operator's;
 - running a prompt in an org: one agent driving another;

@@ -221,6 +221,9 @@ func TestBerthAPI(t *testing.T) {
 		"firewall_deny":     func() (any, error) { return c.FirewallDeny(ctx, "acme", []string{"pypi.org"}) },
 		"firewall_narrow":   func() (any, error) { return c.FirewallNarrow(ctx, "acme", []string{"pypi.org"}) },
 		"firewall_unnarrow": func() (any, error) { return c.FirewallUnnarrow(ctx, "acme") },
+		"egress_show":       func() (any, error) { return c.EgressShow(ctx, "acme") },
+		"egress_hold":       func() (any, error) { return c.EgressHold(ctx, "acme", "run-1", []string{"pypi.org"}) },
+		"egress_lift":       func() (any, error) { return c.EgressLift(ctx, "acme", "run-2") },
 		"repo_add":          func() (any, error) { return c.RepoAdd(ctx, "acme", "acme/widget", "", "", false) },
 		"repo_remove":       func() (any, error) { return c.RepoRemove(ctx, "acme", "app") },
 		"backup_create":     func() (any, error) { return c.BackupCreate(ctx, []string{"acme"}, false) },
@@ -302,6 +305,8 @@ func TestBerthAPI(t *testing.T) {
 		"tool_set":         {`"schema":"berth.tools/v1"`, `"name":"gadget"`, `"source":"github:acme/gadget"`, `"version":"1.4.2"`, `"installed":false`},
 		"tool_remove":      {`"schema":"berth.tools/v1"`, `"tools":[]`},
 		"firewall_allow":   {`allowed: files.example.com`, `"files.example.com"`}, "firewall_deny": {`removed: pypi.org`},
+		"egress_show": {`"schema":"berth.egress/v1"`, `"hosts":["pypi.org"]`}, "egress_hold": {`"state":"narrowed"`, `"holder":"run-1"`, `"applied":true`},
+		"egress_lift":       {`"holder":"run-1"`}, // run-2 doesn't hold it: nothing changes
 		"firewall_unnarrow": {`"schema":"berth.firewall/v1"`, `"narrow":null`},
 		"repo_add":          {`Registered github.com/acme/widget as /workspace/widget`}, "repo_remove": {`Unregistered /workspace/app`},
 		"backup_create": {`Wrote `}, "org_restart": {`"org":"acme"`}, "org_up": {`"org":"acme"`}, "org_down": {`"org":"acme"`},
@@ -709,6 +714,20 @@ func TestBerthAPIOverTCP(t *testing.T) {
 		if _, err := cl.FirewallUnnarrow(ctx, "acme"); may[3] == (err != nil && strings.Contains(err.Error(), "admin scope")) ||
 			(!may[3] && kindOf(err) != ops.KindRefused) {
 			t.Errorf("%s: firewall unnarrow: %v", scope, err)
+		}
+		// A held narrowing is the write scope's: it can only take away. Anyone may see who holds it.
+		_, err = cl.EgressHold(ctx, "acme", "run-1", []string{"pypi.org"})
+		if (err == nil) != may[1] || (err != nil && kindOf(err) != ops.KindRefused) {
+			t.Errorf("%s: egress hold: %v", scope, err)
+		}
+		if _, err := cl.EgressHold(ctx, "acme", "run-1", []string{"evil.example"}); err == nil || (may[1] && kindOf(err) != ops.KindUsage) {
+			t.Errorf("%s: egress hold, outside the allowlist: %v", scope, err)
+		}
+		if e, err := cl.EgressShow(ctx, "acme"); err != nil || e.Narrowing == nil || (e.Narrowing.Holder == "run-1") != may[1] { // the fake container always says narrowed
+			t.Errorf("%s: egress show: %+v %v", scope, e, err)
+		}
+		if e, err := cl.EgressLift(ctx, "acme", "run-2"); (err == nil) != may[1] || (err == nil && e.Narrowing == nil) {
+			t.Errorf("%s: egress lift, by another holder: %+v %v", scope, e, err)
 		}
 		// What can't be undone needs the admin scope, and then the confirmation as well.
 		if _, err := cl.OrgDestroy(ctx, "globex", "", false); kindOf(err) != ops.KindRefused || strings.Contains(err.Error(), "admin scope") == may[3] {

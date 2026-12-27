@@ -123,21 +123,61 @@ type Firewall struct {
 	// Live is /run/firewall.status in the running container ("on 159", "off"), "unknown" if it
 	// can't be read, or nil when the org is down.
 	Live *string `json:"live"`
-	// Narrow is the narrow list (`fw <org> narrow`) in force in the running container, in place of
-	// Entries; nil when there is none, or the org is down.
+	// Narrow is the narrow list in force in the running container, in place of Entries: the owner's
+	// (`fw <org> narrow`), or one held through the API. Nil when there is none; when the org is down,
+	// only a held one is there still, not applied.
 	Narrow *FirewallNarrow `json:"narrow"`
 }
 
 // FirewallNarrow is a narrow list: all the org may reach.
 type FirewallNarrow struct {
+	// Holder is who holds it through the API (PUT /v1/orgs/{org}/egress/{holder}), or "" for the
+	// owner's own.
+	Holder string `json:"holder"`
 	// Provider is the list's provider line ("anthropic", "bedrock <region>", …): the provider whose
 	// hosts an @provider entry allows. "" when the list can't be read, and then nothing is allowed.
 	Provider string `json:"provider"`
 	// Entries are its hosts, addresses, @presets and @provider, as they were given.
 	Entries []string `json:"entries"`
+	// Dropped are the hosts of a held one that the org's allowlist doesn't have any more: they are not
+	// reachable.
+	Dropped []string `json:"dropped"`
+	// OwnerList is true when the owner's own narrow list is in force too: only what both have is
+	// reachable.
+	OwnerList bool `json:"owner_list"`
 	// Applied is false while a narrow or unnarrow hasn't finished: the rules in force may not match
-	// the list.
+	// the list. A held one's is also false while the org is down.
 	Applied bool `json:"applied"`
+}
+
+// The states of an Egress.
+const (
+	EgressNarrowed  = "narrowed"
+	EgressAllowlist = "allowlist"
+	EgressOff       = "off"
+	EgressDown      = "down"
+	EgressUnknown   = "unknown"
+)
+
+// Egress is what an org's container can reach now (GET /v1/orgs/{org}/egress).
+type Egress struct {
+	Schema string `json:"schema"` // "berth.egress/v1"
+	Org    string `json:"org"`
+	// State is "narrowed" (a narrow list is in force), "allowlist" (the org's whole allowlist is),
+	// "off" (the firewall is: everything is reachable), "down" (the org is) or "unknown" (the
+	// container didn't say).
+	State string `json:"state"`
+	// Supported is whether the running container can hold a narrowing: false for one from before
+	// them, null when the org is down.
+	Supported *bool `json:"supported"`
+	// Narrowing is the narrow list and who holds it, or null when there is none.
+	Narrowing *FirewallNarrow `json:"narrowing"`
+	// Hosts are the names (each with every name under it) and addresses that are reachable now, with
+	// presets and the provider written out. Empty when nothing is, when State is "off" or "down", and
+	// from a container that can't hold a narrowing, which doesn't say.
+	Hosts []string `json:"hosts"`
+	// Live is the container's firewall status, as in berth.firewall/v1.
+	Live *string `json:"live"`
 }
 
 // Hosts is `berth host ls --output json` (#44).

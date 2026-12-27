@@ -58,6 +58,8 @@ Names are reached through an [egress proxy](guides/firewall.md#the-egress-proxy)
 
 A blocked host is recorded and [you are asked](guides/firewall.md#asks): answer once, always or deny. Widening is the owner's alone; agents and tokens without the `admin` scope may only ask.
 
+A program that runs an agent in an org can [hold the container to one run's hosts](guides/firewall.md#held-narrowings) through the API: some of what the allowlist has, never more, until it lifts it.
+
 ## The repo allowlist
 
 Only registered repos can be cloned, kept or pushed to ([Repos](guides/repos.md)).

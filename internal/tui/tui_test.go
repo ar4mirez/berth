@@ -199,6 +199,10 @@ func TestNarrowView(t *testing.T) {
 			"NARROWED: only pypi.org @provider (@provider is anthropic)", "DID NOT FINISH"},
 		{"not finished", &ops.FirewallNarrow{Provider: "anthropic", Entries: []string{"pypi.org"}},
 			"A NARROW OR UNNARROW DID NOT FINISH", "NARROWED"},
+		{"held", &ops.FirewallNarrow{Holder: "run-1", Provider: "anthropic", Entries: []string{"pypi.org"}, Applied: true},
+			"NARROWED, held by run-1: only pypi.org", "DID NOT FINISH"},
+		{"held to nothing", &ops.FirewallNarrow{Holder: "run-1", Provider: "anthropic", Entries: []string{}, Applied: true},
+			"NARROWED, held by run-1: only nothing", "can't be read"},
 		{"can't be read", &ops.FirewallNarrow{Entries: []string{}, Applied: true},
 			"NARROWED: nothing is allowed", "NARROWED: only"},
 	} {

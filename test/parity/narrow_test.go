@@ -102,3 +102,60 @@ func TestBerthFwNarrow(t *testing.T) {
 		})
 	}
 }
+
+// TestBerthEgressAPI: the three egress endpoints' HTTP contract (#261): what each answers with, and that
+// a refusal changes nothing. internal/app's tests have the rest of what berth does, and
+// test/image/firewall_held.sh what the container does with it.
+func TestBerthEgressAPI(t *testing.T) {
+	const file = "state/orgs/acme/config/firewall.held"
+	held := "# berth held narrowing v1\nholder run-1\nprovider anthropic\npypi.org\n"
+	for _, c := range []struct {
+		name, method, path, body string
+		files                    map[string]File
+		rules                    []Rule
+		status                   int
+		says                     []string
+		left                     string // firewall.held after; "" for none
+	}{
+		{"put", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil, mcpRules, 200, []string{`"schema": "berth.egress/v1"`, `"state": "narrowed"`, `"holder": "run-1"`}, held},
+		{"put, outside the allowlist", "PUT", "run-2", `{"hosts":["evil.example"]}`, map[string]File{file: {Content: held}}, mcpRules, 400, []string{`"kind": "usage"`, "evil.example"}, held},
+		{"put, no hosts", "PUT", "run-1", `{}`, nil, mcpRules, 400, []string{`"kind": "usage"`, "hosts is required"}, ""},
+		{"put, no body", "PUT", "run-1", ``, nil, mcpRules, 400, []string{`"kind": "usage"`}, ""},
+		{"put, another field", "PUT", "run-1", `{"hosts":[],"ttl":5}`, nil, mcpRules, 400, []string{`"kind": "usage"`}, ""},
+		{"put, a holder that is a path", "PUT", "..%2Frun", `{"hosts":[]}`, nil, mcpRules, 400, []string{`"kind": "usage"`, "holder"}, ""},
+		{"put, the org is down", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil, nothingRunning, 409, []string{`"kind": "not-running"`}, ""},
+		{"put, an older image", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil,
+			running("acme", Rule{Bin: "docker", Match: `^exec claude-acme sh -c .*egress`, Stdout: "unsupported\n"}), 501, []string{`"kind": "unsupported"`}, ""},
+		{"put, the firewall doesn't apply", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil,
+			append([]Rule{{Bin: "docker", Match: `init-firewall\.sh apply$`, Exit: 1}}, mcpRules...), 500, []string{`"kind": "command"`}, ""},
+		{"delete, by another", "DELETE", "run-2", "", map[string]File{file: {Content: held}}, mcpRules, 200, []string{`"holder": "run-1"`}, held},
+		{"delete, by its holder", "DELETE", "run-1", "", map[string]File{file: {Content: held}}, nothingRunning, 200, []string{`"narrowing": null`, `"state": "down"`}, ""},
+		{"delete, nothing held", "DELETE", "run-1", "", nil, nothingRunning, 200, []string{`"narrowing": null`}, ""},
+		{"get, the org is down", "GET", "", "", map[string]File{file: {Content: held}}, nothingRunning, 200, []string{`"state": "down"`, `"supported": null`, `"applied": false`, `"hosts": []`}, held},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cl, _, snap := apiSession(t, merge(twoOrgs, c.files), c.rules)
+			path := "/v1/orgs/acme/egress"
+			if c.path != "" {
+				path += "/" + c.path
+			}
+			status, body := raw(t, cl, c.method, path, c.body)
+			if status != c.status {
+				t.Errorf("%d, want %d: %s", status, c.status, body)
+			}
+			for _, want := range c.says {
+				if !strings.Contains(body, want) {
+					t.Errorf("no %s in %s", want, body)
+				}
+			}
+			r := snap()
+			line := treeLine(r, file)
+			if (line == "") != (c.left == "") || (c.left != "" && !strings.Contains(line, "holder run-1")) {
+				t.Errorf("on the host after: %q, want %q", line, c.left)
+			}
+			if audit := treeLine(r, "state/audit.log"); (c.method == "GET" && audit != "") || (c.method != "GET" && c.status == 200 && !strings.Contains(audit, "run-")) {
+				t.Errorf("the audit log: %q", audit)
+			}
+		})
+	}
+}

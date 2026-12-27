@@ -124,6 +124,9 @@ func openAPI() map[string]any {
 		if spec.Op.Access == ops.Write {
 			responses["403"] = errResp("This caller may not do this: read-only, a token without the scope, or a restart without `confirm`.")
 		}
+		if r.Tool == "egress_hold" {
+			responses["501"] = errResp("Kind `unsupported`: the org's container is from before held narrowings, and can't hold one until it is recreated. Nothing changed.")
+		}
 		op["responses"] = responses
 		add(r.Path, r.Method, op)
 	}

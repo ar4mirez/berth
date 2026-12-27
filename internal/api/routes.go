@@ -48,6 +48,10 @@ var Routes = []Route{
 	// The narrow list: the admin scope.
 	{Method: "POST", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_narrow"},
 	{Method: "DELETE", Path: "/v1/orgs/{org}/firewall/narrow", Tool: "firewall_unnarrow"},
+	// Held narrowings, for one run: only within the allowlist, so the write scope is enough (#261).
+	{Method: "GET", Path: "/v1/orgs/{org}/egress", Tool: "egress_show"},
+	{Method: "PUT", Path: "/v1/orgs/{org}/egress/{holder}", Tool: "egress_hold"},
+	{Method: "DELETE", Path: "/v1/orgs/{org}/egress/{holder}", Tool: "egress_lift"},
 	{Method: "GET", Path: "/v1/orgs/{org}/repos", Tool: "repos_list"},
 	{Method: "POST", Path: "/v1/orgs/{org}/repos", Tool: "repo_add"},
 	{Method: "DELETE", Path: "/v1/orgs/{org}/repos/{dir}", Tool: "repo_remove"},

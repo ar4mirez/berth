@@ -94,14 +94,28 @@ func Narrowed(live string) bool {
 // GetFirewallNarrow is the narrow list in the running container, when its live status says there is
 // one; else nil, without asking. A list that can't be read, or isn't one, has no provider and no
 // entries: the container allows nothing then.
+//
+// A narrowing held through the API is on the host, so it is there with the org down too. The container
+// says whether it is the one in force.
 func GetFirewallNarrow(ctx context.Context, s System, org string, live *string) *FirewallNarrow {
+	if h := ReadHeld(s, org); h != nil {
+		var p *EgressProbe
+		if live != nil {
+			if got, err := ProbeEgress(ctx, s, org); err == nil {
+				p = &got
+			}
+		}
+		return h.narrow(p)
+	}
 	if live == nil || !Narrowed(*live) {
 		return nil
 	}
-	out := &FirewallNarrow{Entries: []string{}, Applied: !strings.Contains(*live, "(not applied yet)")}
+	out := &FirewallNarrow{Entries: []string{}, Dropped: []string{}, Applied: !strings.Contains(*live, "(not applied yet)")}
 	raw, err := s.CaptureRaw(ctx, true, "docker", "exec", contract.Container(org), "cat", contract.FirewallNarrow)
 	ls := lines([]byte(raw))
 	if err != nil || len(ls) < 3 || strings.Contains(*live, "bad narrow list") {
+		// No list there, and none that is bad: a held one was lifted, and its rules are still in force.
+		out.Applied = out.Applied && (err == nil || strings.Contains(*live, "bad narrow list"))
 		return out
 	}
 	// The first line is the header, the second the provider's, the rest the entries.
