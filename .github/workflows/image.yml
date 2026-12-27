@@ -134,6 +134,24 @@ jobs:
             -e "PEER_A=$a" -e "PEER_B=$b" -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_narrow.sh:/firewall_narrow.sh:ro" --entrypoint bash berth-image-ci /firewall_narrow.sh
           docker rm -f berth-narrow-a berth-narrow-b >/dev/null; docker network rm berth-narrow-ci >/dev/null
+      - name: firewall - a held narrowing keeps to the allowlist, and outlives the container
+        run: |
+          set -euo pipefail
+          cfg=$(mktemp -d); chmod 777 "$cfg"
+          docker network create berth-held-ci >/dev/null
+          peer() {  # peer <name>
+            docker run -d --name "$1" --network berth-held-ci -v "$PWD/test/image/firewall_narrow_peer.js:/peer.js:ro" \
+              --entrypoint node berth-image-ci /peer.js >/dev/null
+            docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"
+          }
+          a=$(peer berth-held-a); b=$(peer berth-held-b)
+          held() {  # held [recreated]: in a new container, with the same config folder
+            docker run --rm --network berth-held-ci --cap-add NET_ADMIN --cap-add NET_RAW -e "PEER_A=$a" -e "PEER_B=$b" -v "$cfg:/config" \
+              -v "$PWD/test/image/firewall_held.sh:/firewall_held.sh:ro" --entrypoint bash berth-image-ci /firewall_held.sh "$@"
+          }
+          held
+          held recreated
+          docker rm -f berth-held-a berth-held-b >/dev/null; docker network rm berth-held-ci >/dev/null
       - name: root runs nothing a session can plant in its own PATH folders
         run: |
           set -euo pipefail

@@ -116,6 +116,7 @@ Each endpoint is one operation from berth's catalog, and the catalog decides wha
 | can't be undone (destroying an org) | also needs a caller that may do everything: the socket's owner, or a token with the `admin` scope |
 
 - **Narrowing an org's firewall needs the `admin` scope, and so does clearing it.** The list is the caller's to choose, so it can add a host as well as take hosts away, and it cuts the connections of everything in the container. Only the listed entries are allowed: the model provider too only with an `@provider` entry. `firewall.narrow` in the answer (and in `GET …/firewall`) is the list, or `null`; its `applied` is `false` while a narrow or unnarrow hasn't finished. Run what must be held back only after a successful `POST …/firewall/narrow`. A caller with the `restart` scope can recreate the container, which drops the list.
+- **Holding an org to a run's hosts needs only the `write` scope**, because it can only take away: every entry of `PUT /v1/orgs/{org}/egress/{holder}` must be in the org's allowlist already (400 otherwise). Start the run only after a 200. 501 (`unsupported`) says that the running container's image can't, and 404 that this berth has no such endpoint, or no such org. The holder is a name and no secret: another caller with the `write` scope can replace the narrowing or lift it, though never beyond the allowlist or the owner's own narrow list. [Held narrowings](guides/firewall.md#held-narrowings) has the rest, DNS included.
 - **A secret is taken, and kept out of everything else.** A caller with the `admin` scope can set a variable, give
   an org its Claude token, or rotate a password; none of those values is ever in an operation's events or in the
   audit log, which has that it was set and not what to. Variables are listed by name. Two secrets are given
@@ -153,7 +154,10 @@ others take a JSON body.
 | `POST /v1/orgs/{org}/firewall/allow` | Add entries to an org's egress allowlist; without the `admin` scope, [ask for them](#asks) | write | `berth fw allow` |
 | `POST /v1/orgs/{org}/firewall/deny` | Remove entries from an org's egress allowlist, exactly as written there | write | `berth fw deny` |
 | `POST /v1/orgs/{org}/firewall/narrow` | For a while, let a running org reach only `entries` (`@provider`: the model provider), cutting its other connections | admin | `berth fw narrow` |
-| `DELETE /v1/orgs/{org}/firewall/narrow` | Clear the narrow list: the allowlist applies again | admin | `berth fw unnarrow` |
+| `DELETE /v1/orgs/{org}/firewall/narrow` | Clear the narrow list, and a held narrowing: the allowlist applies again | admin | `berth fw unnarrow` |
+| `GET /v1/orgs/{org}/egress` | What an org's container can reach now (`berth.egress/v1`): the hosts, and the narrowing in force with its holder | read | `berth fw show` |
+| `PUT /v1/orgs/{org}/egress/{holder}` | Until `holder` lifts it, let a running org reach only `hosts`, each of which its allowlist has ([held narrowings](guides/firewall.md#held-narrowings)); replaces the one held before | write | |
+| `DELETE /v1/orgs/{org}/egress/{holder}` | Lift the narrowing if `holder` holds it; otherwise nothing changes (200 too) | write | |
 | `GET /v1/orgs/{org}/repos` | An org's registered repos, with branch and uncommitted changes when its container reports them, and anything in its workspace that isn't registered | read | `berth repo ls` |
 | `POST /v1/orgs/{org}/repos` | Register a repository for an org and clone it into /workspace | write | `berth repo add` |
 | `DELETE /v1/orgs/{org}/repos/{dir}` | Unregister a repo from an org | write | `berth repo rm` |
@@ -510,6 +514,7 @@ A failure is a `berth.error/v1` document, as `--output json` prints on stderr, w
 | 409 | `not-running`, `state` | the org isn't in a state for this |
 | 409 | `starting` | the org's container is still starting; retry (after `Retry-After`, in seconds) |
 | 500 | `command`, `failed` | the operation failed |
+| 501 | `unsupported` | the org's container is from an image that can't do this; nothing changed |
 
 ```json
 {

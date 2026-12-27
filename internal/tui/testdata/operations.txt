@@ -1,6 +1,6 @@
 berth
 
-Every operation (90)
+Every operation (93)
 
   OPERATION               NEEDS    WHAT IT DOES
 ▸ account logout          restart  Sign an org out of Remote Control
@@ -18,7 +18,7 @@ Every operation (90)
   credentials             read     Whether an org's container gets its credential stores and variabl
   credentials <mode>      write    Set an org's credentials mode: mediated gives its container no cr
   down                    restart  Stop an org: stops and removes its container
-  env accept              admin    Take the secrets waiting inside a running org (typed there with b
-  env ls                  read     The names of an org's custom environment variables
-  env migrate             write    Move an org's secrets and custom variables out of org.env into fi
+  egress_hold             write    Narrow a running org's egress for one run, until its holder lifts
+  egress_lift             write    Lift an org's egress narrowing, if this holder holds it: the org'
+  egress_show             read     What an org's container can reach now: the hosts, and the narrowi
 ↑↓ select · enter open · esc back · ? help · q quit

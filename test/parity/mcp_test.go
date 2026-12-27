@@ -116,6 +116,11 @@ var mcpRules = append(append([]Rule{
 	{Bin: "docker", Match: `^exec -u node claude-acme sh -c env -u CLAUDE_CODE_OAUTH_TOKEN claude auth status`, Stdout: authStatusOcto},
 	{Bin: "docker", Match: `^exec -u node claude-acme sh -c gh api user`, Stdout: "octo-acme\n"},
 	{Bin: "docker", Match: `init-firewall\.sh presets$`, Stdout: "@python     pypi.org files.pythonhosted.org\n"},
+	// What the container says of its egress: pypi.org is in the allowlist, evil.example isn't.
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh evil\.example$`, Stdout: "berth-egress v1\nprovider anthropic\nrefused evil.example\nlive on 12\n"},
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh pypi\.org$`, Stdout: "berth-egress v1\nprovider anthropic\nlive on 12\n"},
+	{Bin: "docker", Match: `^exec claude-acme sh -c .*egress "\$@" sh$`, Stdout: "berth-egress v1\nprovider anthropic\nlive on 1 narrowed\n" +
+		"held # berth held narrowing v1\nheld holder run-1\nheld provider anthropic\nheld pypi.org\nreach name pypi.org\n"},
 	{Bin: "docker", Match: `^logs --tail 2 claude-acme$`, Stdout: "firewall: ON (12 allowlisted networks)\nclaude-env[acme]: ready\n"},
 	{Bin: "systemctl", Match: `show-environment`, Exit: 1},
 	{Bin: "crontab", Match: `^-l$`, Exit: 1},

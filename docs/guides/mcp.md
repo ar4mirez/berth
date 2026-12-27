@@ -106,6 +106,7 @@ uses to refuse writes under `--read-only`.
 
 - destroying an org, which can't be undone (the `admin` scope);
 - [narrowing an org's firewall](firewall.md#narrowing-for-a-while), or clearing that: the list is the caller's to choose, and clearing it widens (the `admin` scope);
+- [holding an org to a run's hosts](firewall.md#held-narrowings), or lifting that: it is for what runs the agent, which could otherwise lift its own (the `write` scope);
 - [answering an ask](firewall.md#asks), or widening a firewall at all: no MCP server may, whatever its flags or the token it is reached with;
 - hosts: adding, removing and guarding them, and rotating berth's key on one. They are the operator's;
 - running a prompt in an org: one agent driving another;

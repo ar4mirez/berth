@@ -74,7 +74,7 @@ The mirror's own name is always allowed, so `mise install` needs no preset.
 
 What `firewall.txt` names itself stays allowed: berth doesn't edit your lines. `berth fw mirror acme` lists the ones that still reach a mirrored registry, with the command that removes them.
 
-A [narrow list](firewall.md#narrowing-for-a-while) is only what it names: add `mirror.berth.internal`, or a preset that has it, if the run installs packages.
+A [narrow list](firewall.md#narrowing-for-a-while) is only what it names: add `mirror.berth.internal`, or a preset that has it, if the run installs packages. So is a [held narrowing](firewall.md#held-narrowings).
 
 ## When the mirror is down
 

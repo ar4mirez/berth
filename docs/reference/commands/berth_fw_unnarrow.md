@@ -6,11 +6,11 @@ title: berth fw unnarrow
 
 ## berth fw unnarrow
 
-clear the narrow list: the allowlist applies again
+clear the narrow list, and lift a narrowing held through the API (also with the org down): the allowlist applies again
 
 ### Synopsis
 
-clear the narrow list: the allowlist applies again
+clear the narrow list, and lift a narrowing held through the API (also with the org down): the allowlist applies again
 
 Docs: https://ar4mirez.github.io/berth/reference/commands/berth_fw_unnarrow/
 

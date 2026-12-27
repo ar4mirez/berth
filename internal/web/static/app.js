@@ -518,11 +518,14 @@ function app() {
       return f.live === null ? 'the org is down' : f.live
     },
 
-    // A narrow list (`berth fw <org> narrow`) stands in for the entries until it is cleared.
+    // A narrow list (`berth fw <org> narrow`) stands in for the entries until it is cleared; one held
+    // through the API allows some of them until its holder lifts it.
     get fwNarrow() {
       const n = this.detail.firewall && this.detail.firewall.narrow
       if (!n) return ''
+      if (n.holder && !n.applied && this.detail.firewall.live === null) return 'held by ' + n.holder + ', and applies when the org starts'
       if (!n.applied) return 'a narrow or unnarrow did not finish, so the firewall in force may not match it (berth fw reload applies it)'
+      if (n.holder) return 'held by ' + n.holder + ', only ' + (n.entries.join(' ') || 'nothing') + ', as far as the entries below have it'
       if (!n.entries.length) return "nothing is allowed: the narrow list can't be read"
       return 'only ' + n.entries.join(' ') + ' (@provider is ' + n.provider + ')'
     },

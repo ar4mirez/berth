@@ -102,7 +102,7 @@ func (s *server) moreTools() {
 		func(ctx context.Context, c *call, in fwEditArgs) (FirewallChanged, error) {
 			return c.fwEdit(ctx, "narrow", in)
 		})
-	add(s, "firewall_unnarrow", "fw", "unnarrow", "Clear a running org's narrow list: its allowlist applies again. Nothing restarts.",
+	add(s, "firewall_unnarrow", "fw", "unnarrow", "Clear an org's narrow list, and lift a narrowing held through the API: its allowlist applies again. Nothing restarts. With the org down only a held narrowing can be lifted.",
 		func(ctx context.Context, c *call, in orgWrite) (FirewallChanged, error) {
 			b, o, err := c.at(ctx, in.Org)
 			if err != nil {

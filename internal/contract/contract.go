@@ -39,8 +39,19 @@ const (
 	FirewallOnce     = Config + "/firewall.once"     // "<expiry> <entry>": init-firewall.sh, berth-asks
 	FirewallDeny     = Config + "/firewall.deny"     // one entry per line, never asked again: berth-asks
 	FirewallRequests = Config + "/firewall.requests" // "<time> <entry>": berth-asks
+	// FirewallHeld is a narrowing held through the API (PUT /v1/orgs/{org}/egress/{holder}), which the
+	// host writes: FirewallHeldHeader, "holder <name>", "provider <name> [region]", then its entries.
+	FirewallHeld = Config + "/firewall.held"
 	// SetupScript is a profile's setup (berth init --profile): entrypoint.sh runs it as node at start.
 	SetupScript = Config + "/setup.sh"
+)
+
+// A held narrowing's file, and what `init-firewall.sh egress` prints first: an image that doesn't
+// can't hold one.
+const (
+	FirewallHeldHeader = "# berth held narrowing v1"
+	EgressHeader       = "berth-egress v1"
+	EgressHolder       = `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` // a holder's name, as both sides check it
 )
 
 // The package mirror (docs/guides/mirror.md): one container per engine host, attached to the
@@ -61,7 +72,7 @@ const (
 	RemoteControlLog = ClaudeDir + "/remote-control.log" // entrypoint.sh (RC_LOG); `remote`, `ls`, `login`
 	Credentials      = ClaudeDir + "/.credentials.json"  // Claude Code's full login ($CLAUDE_CONFIG_DIR)
 	SetupLog         = "/run/berth-setup.log"            // entrypoint.sh: the setup script's output
-	FirewallScript   = "init-firewall.sh"                // on PATH: `apply` (the default), `narrow`, `unnarrow` and `presets`
+	FirewallScript   = "init-firewall.sh"                // on PATH: `apply` (the default), `narrow`, `unnarrow`, `egress` and `presets`
 	AsksFile         = "/run/berth-asks/asks.jsonl"      // berth-asks record: what the firewall refused
 	AsksScript       = "berth-asks"                      // on PATH: the recorder, the agent's view and its hook
 	SecretDrop       = "berth-secret-drop"               // on PATH: --list and --show KEY, for `env accept` (#10)

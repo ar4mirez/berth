@@ -101,6 +101,7 @@ func New(opts Options) (*mcp.Server, []Spec) {
 	s.credentialsTools()
 	s.procTools()
 	s.toolPinTools()
+	s.egressTools()
 	s.resources()
 	return s.mcp, s.specs
 }
@@ -177,6 +178,12 @@ func add[In, Out any](s *server, name, cmd, sub, description string, h func(ctx 
 // addQuery registers a reading tool that has no command of its own in the catalog: it only reads.
 func addQuery[In, Out any](s *server, name, description string, h func(ctx context.Context, c *call, in In) (Out, error)) {
 	register(s, Spec{Name: name, Op: ops.Op{Access: ops.Read, JSON: true}}, description, h)
+}
+
+// addWrite registers a writing tool that has no command of its own in the catalog: it needs a caller
+// that may write.
+func addWrite[In, Out any](s *server, name, description string, h func(ctx context.Context, c *call, in In) (Out, error)) {
+	register(s, Spec{Name: name, Op: ops.Op{Access: ops.Write}}, description, h)
 }
 
 func register[In, Out any](s *server, spec Spec, description string, h func(ctx context.Context, c *call, in In) (Out, error)) {

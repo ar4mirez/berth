@@ -1,0 +1,87 @@
+{
+  "$id": "https://ar4mirez.github.io/berth/schemas/egress.v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET /v1/orgs/{org}/egress (the API, not a command)",
+  "properties": {
+    "hosts": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "live": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "narrowing": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "dropped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "entries": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "owner_list": {
+          "type": "boolean"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "holder",
+        "provider",
+        "entries",
+        "dropped",
+        "owner_list",
+        "applied"
+      ],
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "org": {
+      "type": "string"
+    },
+    "schema": {
+      "const": "berth.egress/v1"
+    },
+    "state": {
+      "type": "string"
+    },
+    "supported": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schema",
+    "org",
+    "state",
+    "supported",
+    "narrowing",
+    "hosts",
+    "live"
+  ],
+  "title": "berth.egress/v1",
+  "type": "object"
+}

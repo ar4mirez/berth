@@ -16,7 +16,7 @@ berth fw answer acme <id> once              # or: always, deny
 berth fw edit acme                          # edit firewall.txt in $EDITOR, then apply
 berth fw reload acme                        # re-apply (a host's addresses changed)
 berth fw narrow acme @provider pypi.org     # for a while, only the model provider and this
-berth fw unnarrow acme                      # back to the allowlist
+berth fw unnarrow acme                      # back to the allowlist (lifts a held narrowing too)
 berth fw mirror acme on                     # packages from berth's mirror, from the next restart
 ```
 
@@ -79,6 +79,7 @@ Widening is the owner's. You are the owner on the host's command line, through t
 - `fw allow` of something not already listed, and `fw off`, change nothing. They file an ask, answer `NOT changed: …` with an error (`refused`, 403), and appear in the audit log as `asked`. At most ten requests wait per org, and a denied entry can't be asked for again.
 - An ask is for one host: an exact name or a single address, as the recorder names what it refused. A wildcard (`*.example.com`), a preset (`@node`), a range (`203.0.113.0/24`), or a public or shared domain (`com`, `co.uk`, `github.io`, `amazonaws.com`: the [Public Suffix List](https://publicsuffix.org), and the parents of domains anyone can run a host under) is refused and nothing is filed, not even the request's other entries; the owner adds those directly with `berth fw allow`. An allowed name still covers the names under it ([Domains and wildcards](#domains-and-wildcards)), so look at what an ask names before answering `always`.
 - `fw deny` and `fw on` still work: they only narrow. A `deny` of the `provider` or `mode` line is refused, since removing one can widen.
+- A [held narrowing](#held-narrowings) can be set and lifted with the `write` scope: it takes only what the allowlist has.
 - `fw answer`, `fw edit`, `fw narrow` and `fw unnarrow` are refused. No MCP server has a tool for them.
 
 This doesn't cover what recreates a container from other settings: a caller with the `restart` scope (or `berth mcp --allow-restarts`) can restore a backup whose `firewall.txt` is wider, and `org create` with a profile writes the profile's entries.
@@ -103,7 +104,7 @@ other characters. Nothing is written when an entry is refused.
 
 One entry per line: `mode on|off`, a domain, an IPv4 address or range, an `@preset`, or a `provider` line. Lines
 starting with `#` are comments. `/config` is mounted read-only, so nothing inside the container can change it.
-[Asks](#asks) keep three more files beside it: `firewall.once` (`<expiry> <entry>`), `firewall.deny` (one entry per line) and `firewall.requests` (`<time> <entry>`).
+[Asks](#asks) keep three more files beside it: `firewall.once` (`<expiry> <entry>`), `firewall.deny` (one entry per line) and `firewall.requests` (`<time> <entry>`). A [held narrowing](#held-narrowings) is `firewall.held`; berth writes it, so change it only through the API or `fw unnarrow`.
 
 An entry the firewall can't use (written by `berth fw edit acme`, or by an older berth) is **skipped**, and the
 rest of the list applies. berth says so each time the list is applied, and ends with exit code 3:
@@ -224,6 +225,62 @@ While an org is narrowed:
 Through the [API](../api.md), both need the `admin` scope, and no MCP server offers them: the list is the caller's to choose, so it can add a host as well as take hosts away. A caller with the `restart` scope can recreate a container, which drops its list.
 
 Like the allowlist, a narrow list's names are reached through the [egress proxy](#the-egress-proxy), which decides by name, so a listed name on a shared address (a CDN) doesn't open whatever else answers there. With `@provider`, the provider's own hosts are reachable with any account's key.
+
+## Held narrowings
+
+A program that runs an agent in an org container can hold that container to one run's hosts, through the [API](../api.md):
+
+```bash
+curl --unix-socket "$XDG_RUNTIME_DIR/berth.sock" -X PUT http://berth/v1/orgs/acme/egress/run-42 -d '{"hosts": ["@provider", "proxy.golang.org"]}'
+# the run
+curl --unix-socket "$XDG_RUNTIME_DIR/berth.sock" -X DELETE http://berth/v1/orgs/acme/egress/run-42
+```
+
+It works as [narrowing](#narrowing-for-a-while) does (only the list is allowed, open connections elsewhere are cut, the whole container is held to it), with one difference that lets the `write` scope use it: **it can only take away.** Every entry must be allowed by the org's allowlist already.
+
+- **What it takes.** Domains, IPv4 addresses and ranges, `@presets` and `@provider`, at most 256. The allowlist is `firewall.txt`, GitHub, npm (or the [mirror](mirror.md)) and the model provider. An entry it doesn't have whole is a 400 that names it, and nothing changes. What was [allowed once](#asks) doesn't count, and neither does a host the owner answered `deny` for. `"hosts": []` allows no host at all. Mounted sockets keep working in every case.
+- **The allowlist stays the ceiling.** The container checks the list against it again at every apply: a change, a start, the 5-minute refresh. A host that `fw deny` takes off drops out of the narrowing too, and `fw allow` adds nothing to it. With `mode off` a held narrowing still holds, against the entries `firewall.txt` lists.
+- **DNS follows.** Only the names in the set resolve (and the names under them); every other lookup is `REFUSED`, for an allowlisted host outside the set too.
+- **It answers once it is in force.** A 200 means the container's firewall enforces this list. On an error berth puts back what was held before, and until that has applied the container reaches no more than it did. Don't start the run on anything but a 200.
+- **If putting it back can't be confirmed**, because the container doesn't answer, say, the org stays on the tighter side and the error says who holds it, and to what. After a `PUT` with nothing held before, that is the new list, under the new holder. After a `PUT` over another narrowing, it is only the entries both lists have, under the earlier holder. After a `DELETE`, it is the narrowing that was to be lifted. The container's 5-minute refresh applies it. Repeat the request, or lift what is held.
+- **It stays until it is lifted.** It survives a restart of the container, and unlike the owner's narrow list it survives a recreate (`berth restart`, `down` then `up`) as well: the host keeps it, in the org's `config/firewall.held`. It has no expiry, so a program that dies without lifting its own leaves the org narrowed; the owner sees that in `fw show`. Backups and `org migrate` carry the file with the rest of the org's config.
+- **One per container.** A new `PUT` replaces the list, whoever held it, without passing through the full allowlist on the way.
+- **One change at a time.** A `PUT` or `DELETE` waits up to two minutes for another one of the same org to finish, putting back what was held included, and then answers for what is there. If it is still not its turn, it changes nothing and answers 409. A caller that hangs up while its request waits changes nothing either. Repeating a request is safe.
+
+**Holders.** A holder is a name (letters, digits, `.`, `_` and `-`, up to 64), **not a secret**: anyone who may read sees it in `GET /v1/orgs/{org}/egress`. It keeps programs from lifting each other's narrowing by mistake, and does not keep a hostile one out:
+
+| A caller with the `write` scope | |
+|---|---|
+| can | replace a narrowing somebody else holds, with any list within the allowlist |
+| can | lift one by naming its holder: the org's allowlist applies again |
+| can't | reach anything the allowlist doesn't have |
+| can't | replace, widen or lift the owner's own `fw narrow` |
+
+A `DELETE` by anyone but the holder changes nothing, and answers 200 as well: look at `narrowing` in the answer.
+
+**The owner's `fw narrow` comes first.** While it is in force it is the ceiling: a held narrowing takes only what it has, and only what both have is reachable. Lifting the held one leaves the owner's.
+
+**The owner sees it and can lift it.** `berth fw show acme` names the holder, and `berth fw unnarrow acme` lifts a held narrowing as well as the owner's own, also while the org is down. It waits only a few seconds for a `PUT` or `DELETE` in progress, and one that then fails doesn't put back what the owner lifted:
+
+```console
+$ berth fw show acme
+…
+live: on 14 narrowed
+NARROWED, held by run-42: only these are allowed, as far as the list above has them (@provider is anthropic), until its holder lifts it, or: berth fw unnarrow acme
+  @provider
+  proxy.golang.org
+```
+
+**When it can't be held**, nothing changes, except as above when the firewall didn't apply and the undo couldn't be confirmed either:
+
+| | `PUT` answers |
+|---|---|
+| the org is down | 409, `not-running`. A narrowing held already stays, and applies when the org starts |
+| the container's image is from before held narrowings | 501, `unsupported`. `berth restart` updates it, and stops the work running in it. `supported` in `GET /v1/orgs/{org}/egress` says so beforehand |
+| another `PUT` or `DELETE` of the org is still in progress after two minutes | 409, `state` |
+| the firewall didn't apply, or didn't say afterwards what is in force | 500, `command`, or 409, `state` |
+
+An older berth has no such endpoint: 404. Going back to an older image also ends the enforcement: it doesn't read `firewall.held`.
 
 ## On a registered host
 

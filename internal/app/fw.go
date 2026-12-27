@@ -112,6 +112,8 @@ func (a *App) Fw(ctx context.Context, o string, args []string) error {
 		if live != nil {
 			fmt.Fprintln(a.Stdout, "live: "+text)
 			a.showNarrow(o, ops.GetFirewallNarrow(ctx, a, o, live))
+		} else if h := ops.ReadHeld(a, o); h != nil {
+			sayf(a.Stdout, "narrowing held by %s: applies when the org starts, unless lifted: %s fw %s unnarrow\n", h.By(), Tool, o)
 		}
 		a.showAsks(ctx, o, live)
 		return nil
@@ -344,8 +346,22 @@ func (a *App) fwNarrow(ctx context.Context, o string, entries []string) error {
 	return err
 }
 
-// fwUnnarrow clears the narrow list and applies firewall.txt again.
+// fwUnnarrow clears the narrow list, and a narrowing held through the API, and applies firewall.txt
+// again. A held one is the host's file, so it goes with the org down too.
 func (a *App) fwUnnarrow(ctx context.Context, o string) error {
+	h, pending, err := a.dropHeld(ctx, o)
+	if err != nil {
+		return err
+	}
+	if h != nil {
+		sayf(a.Stdout, "lifted the narrowing held by %s\n", h.By())
+	}
+	if pending {
+		fmt.Fprintln(a.Stdout, "a change to what is held is still in progress: it won't put back what was held before")
+	}
+	if (h != nil || pending) && !a.running(ctx, o) {
+		return nil
+	}
 	if err := ops.NeedUp(ctx, a, o); err != nil {
 		return err
 	}
@@ -358,7 +374,27 @@ func (a *App) showNarrow(o string, n *ops.FirewallNarrow) {
 		return
 	}
 	if !n.Applied {
+		if n.Holder != "" {
+			fmt.Fprintln(a.Stdout, "narrowing held by "+n.Holder+", NOT in force:")
+		}
 		sayf(a.Stdout, "A NARROW OR UNNARROW DID NOT FINISH: the firewall in force may not match what is shown. Apply it with: %s fw %s reload\n", Tool, o)
+		return
+	}
+	if n.Holder != "" {
+		only := "nothing is allowed"
+		if len(n.Entries) > 0 {
+			only = "only these are allowed, as far as the list above has them (@provider is " + n.Provider + ")"
+		}
+		sayf(a.Stdout, "NARROWED, held by %s: %s, until its holder lifts it, or: %s fw %s unnarrow\n", n.Holder, only, Tool, o)
+		for _, e := range n.Entries {
+			fmt.Fprintln(a.Stdout, "  "+e)
+		}
+		if len(n.Dropped) > 0 {
+			fmt.Fprintln(a.Stdout, "not allowed any more, so not reachable: "+strings.Join(n.Dropped, " "))
+		}
+		if n.OwnerList {
+			fmt.Fprintln(a.Stdout, "The owner's own narrow list is in force too: only what both have is reachable.")
+		}
 		return
 	}
 	if len(n.Entries) == 0 {

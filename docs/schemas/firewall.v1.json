@@ -25,19 +25,34 @@
         "applied": {
           "type": "boolean"
         },
+        "dropped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "entries": {
           "items": {
             "type": "string"
           },
           "type": "array"
         },
+        "holder": {
+          "type": "string"
+        },
+        "owner_list": {
+          "type": "boolean"
+        },
         "provider": {
           "type": "string"
         }
       },
       "required": [
+        "holder",
         "provider",
         "entries",
+        "dropped",
+        "owner_list",
         "applied"
       ],
       "type": [
