@@ -127,7 +127,7 @@ func TestBerthEgressAPI(t *testing.T) {
 		{"put, an older image", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil,
 			running("acme", Rule{Bin: "docker", Match: `^exec claude-acme sh -c .*egress`, Stdout: "unsupported\n"}), 501, []string{`"kind": "unsupported"`}, ""},
 		{"put, the firewall doesn't apply", "PUT", "run-1", `{"hosts":["pypi.org"]}`, nil,
-			append([]Rule{{Bin: "docker", Match: `init-firewall\.sh apply$`, Exit: 1}}, mcpRules...), 500, []string{`"kind": "command"`}, ""},
+			append([]Rule{{Bin: "docker", Match: `init-firewall\.sh apply$`, Exit: 1}}, mcpRules...), 500, []string{`"kind": "command"`, "run-1 still holds acme's egress, to pypi.org"}, held},
 		{"delete, by another", "DELETE", "run-2", "", map[string]File{file: {Content: held}}, mcpRules, 200, []string{`"holder": "run-1"`}, held},
 		{"delete, by its holder", "DELETE", "run-1", "", map[string]File{file: {Content: held}}, nothingRunning, 200, []string{`"narrowing": null`, `"state": "down"`}, ""},
 		{"delete, nothing held", "DELETE", "run-1", "", nil, nothingRunning, 200, []string{`"narrowing": null`}, ""},

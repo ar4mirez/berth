@@ -70,7 +70,6 @@ uses to refuse writes under `--read-only`.
 | `remote_status` | Remote Control in a running org | |
 | `org_logs` | the last lines of an org's container log (100 by default, at most 1000) | |
 | `firewall_show`, `firewall_presets`, `firewall_test` | the allowlist and live status; the presets; whether the org can reach a host now | |
-| `egress_show` | what an org's container can reach now, and who [holds it narrowed](firewall.md#held-narrowings) | |
 | `firewall_asks`, `asks_all` | what the firewall refused or was asked to open and the owner hasn't answered, for one org or all | |
 | `repos_list` | registered repos, their state, and what isn't registered | |
 | `checkouts_list` | an org's [managed checkouts](../repo-policy.md#managed-checkouts), and whether each is active | |

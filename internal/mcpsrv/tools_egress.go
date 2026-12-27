@@ -8,7 +8,8 @@ import (
 )
 
 // Held narrowings: for one run, an org's container reaches only some of what its allowlist has. They
-// have no command of their own: the owner's is `fw narrow`, and `fw unnarrow` lifts these too.
+// have no command of their own: the owner's is `fw narrow`, and `fw unnarrow` lifts these too. On an
+// MCP server firewall_show says what is held, and by whom.
 
 type egressHoldArgs struct {
 	Org    string   `json:"org" jsonschema:"the org, as in acme, or acme@box1 for one on a registered host"`
@@ -30,43 +31,34 @@ func (a egressLiftArgs) auditArgs() map[string]any {
 }
 
 func init() {
-	// They are for what runs an agent in an org, never for the agent: it could lift its own.
-	noMCP["egress_hold"], noMCP["egress_lift"] = true, true
+	// Holding is for what runs an agent in an org, never for the agent: it could lift its own.
+	noMCP["egress_show"], noMCP["egress_hold"], noMCP["egress_lift"] = true, true, true
 }
 
 func (s *server) egressTools() {
 	addQuery(s, "egress_show", "What an org's container can reach now: the hosts, and the narrowing in force with its holder, if there is one.",
 		func(ctx context.Context, c *call, in orgArg) (ops.Egress, error) {
-			b, o, err := c.at(ctx, in.Org)
-			if err != nil {
-				return ops.Egress{}, err
-			}
-			out, err := ops.GetEgress(ctx, b, o)
-			out.Org = in.Org
-			return out, err
+			return c.egress(ctx, in.Org, func(b *app.App, o string) (ops.Egress, error) { return ops.GetEgress(ctx, b, o) })
 		})
 	addWrite(s, "egress_hold", "Narrow a running org's egress for one run, until its holder lifts it: the container reaches only these hosts, each of which the org's allowlist must have already. It replaces the narrowing held before, if any. Connections to anywhere else are cut, and it answers once the firewall enforces it. It outlives a restart of the container. A host taken off the allowlist later drops out of it; one added later doesn't join it.",
 		func(ctx context.Context, c *call, in egressHoldArgs) (ops.Egress, error) {
 			if in.Hosts == nil {
 				return ops.Egress{}, ops.Usage("hosts is required: [] for no host at all")
 			}
-			return c.egress(ctx, in.Org, func(b *app.App, o string) error { return b.HoldEgress(ctx, o, in.Holder, in.Hosts) })
+			return c.egress(ctx, in.Org, func(b *app.App, o string) (ops.Egress, error) { return b.HoldEgress(ctx, o, in.Holder, in.Hosts) })
 		})
 	addWrite(s, "egress_lift", "Lift an org's egress narrowing, if this holder holds it: the org's allowlist applies again. Otherwise nothing changes.",
 		func(ctx context.Context, c *call, in egressLiftArgs) (ops.Egress, error) {
-			return c.egress(ctx, in.Org, func(b *app.App, o string) error { return b.LiftEgress(ctx, o, in.Holder) })
+			return c.egress(ctx, in.Org, func(b *app.App, o string) (ops.Egress, error) { return b.LiftEgress(ctx, o, in.Holder) })
 		})
 }
 
-func (c *call) egress(ctx context.Context, org string, change func(b *app.App, o string) error) (ops.Egress, error) {
+func (c *call) egress(ctx context.Context, org string, do func(b *app.App, o string) (ops.Egress, error)) (ops.Egress, error) {
 	b, o, err := c.at(ctx, org)
 	if err != nil {
 		return ops.Egress{}, err
 	}
-	if err := change(b, o); err != nil {
-		return ops.Egress{}, err
-	}
-	out, err := ops.GetEgress(ctx, b, o)
+	out, err := do(b, o)
 	out.Org = org
 	return out, err
 }

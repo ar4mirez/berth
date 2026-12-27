@@ -209,7 +209,6 @@ func TestBerthMCPConformance(t *testing.T) {
 		"remote_status":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.remote/v1"`, `"state":"on"`}},
 		"org_logs":         {map[string]any{"org": "acme", "lines": 2}, []string{`"org":"acme"`, `"claude-env[acme]: ready"`}},
 		"firewall_show":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall/v1"`, `"live":"on (12 entries)"`}},
-		"egress_show":      {map[string]any{"org": "acme"}, []string{`"schema":"berth.egress/v1"`, `"supported":true`, `"hosts":["pypi.org"]`}},
 		"firewall_presets": {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-presets/v1"`, `"name":"@python"`}},
 		"firewall_asks":    {map[string]any{"org": "acme"}, []string{`"schema":"berth.firewall-asks/v1"`, `"asks":[]`}},
 		"asks_all":         {map[string]any{}, []string{`"schema":"berth.asks/v1"`}},

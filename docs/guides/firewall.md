@@ -241,7 +241,8 @@ It works as [narrowing](#narrowing-for-a-while) does (only the list is allowed, 
 - **What it takes.** Domains, IPv4 addresses and ranges, `@presets` and `@provider`, at most 256. The allowlist is `firewall.txt`, GitHub, npm (or the [mirror](mirror.md)) and the model provider. An entry it doesn't have whole is a 400 that names it, and nothing changes. What was [allowed once](#asks) doesn't count, and neither does a host the owner answered `deny` for. `"hosts": []` allows no host at all. Mounted sockets keep working in every case.
 - **The allowlist stays the ceiling.** The container checks the list against it again at every apply: a change, a start, the 5-minute refresh. A host that `fw deny` takes off drops out of the narrowing too, and `fw allow` adds nothing to it. With `mode off` a held narrowing still holds, against the entries `firewall.txt` lists.
 - **DNS follows.** Only the names in the set resolve (and the names under them); every other lookup is `REFUSED`, for an allowlisted host outside the set too.
-- **It answers once it is in force.** A 200 means the container's firewall enforces this list. On an error it doesn't: berth puts back what was held before, and until that has applied the container reaches no more than it did. Don't start the run on anything but a 200.
+- **It answers once it is in force.** A 200 means the container's firewall enforces this list. On an error berth puts back what was held before, and until that has applied the container reaches no more than it did. Don't start the run on anything but a 200.
+- **If putting it back can't be confirmed**, because the container doesn't answer, say, the org stays on the tighter side and the error says who holds it, and to what. After a `PUT` with nothing held before, that is the new list, under the new holder. After a `PUT` over another narrowing, it is only the entries both lists have, under the earlier holder. After a `DELETE`, it is the narrowing that was to be lifted. The container's 5-minute refresh applies it. Repeat the request, or lift what is held. A change somebody else made meanwhile is left as it is.
 - **It stays until it is lifted.** It survives a restart of the container, and unlike the owner's narrow list it survives a recreate (`berth restart`, `down` then `up`) as well: the host keeps it, in the org's `config/firewall.held`. It has no expiry, so a program that dies without lifting its own leaves the org narrowed; the owner sees that in `fw show`. Backups and `org migrate` carry the file with the rest of the org's config.
 - **One per container.** A new `PUT` replaces the list, whoever held it, without passing through the full allowlist on the way.
 
@@ -269,13 +270,13 @@ NARROWED, held by run-42: only these are allowed, as far as the list above has t
   proxy.golang.org
 ```
 
-**When it can't be held**, nothing changes:
+**When it can't be held**, nothing changes, except as above when the firewall didn't apply and the undo couldn't be confirmed either:
 
 | | `PUT` answers |
 |---|---|
 | the org is down | 409, `not-running`. A narrowing held already stays, and applies when the org starts |
 | the container's image is from before held narrowings | 501, `unsupported`. `berth restart` updates it, and stops the work running in it. `supported` in `GET /v1/orgs/{org}/egress` says so beforehand |
-| the firewall didn't apply | 500, `command`, or 409, `state` |
+| the firewall didn't apply, or didn't say afterwards what is in force | 500, `command`, or 409, `state` |
 
 An older berth has no such endpoint: 404. Going back to an older image also ends the enforcement: it doesn't read `firewall.held`.
 

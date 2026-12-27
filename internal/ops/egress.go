@@ -8,6 +8,7 @@ package ops
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,18 @@ func HeldText(holder, provider string, entries []string) string {
 	return strings.Join(append([]string{contract.FirewallHeldHeader, "holder " + holder, "provider " + provider}, entries...), "\n") + "\n"
 }
 
+// HeldCommon is before cut down to the entries that ours has as well: a file for before's holder that
+// reaches nothing either of them doesn't. A before that isn't a narrowing allows nothing already.
+func HeldCommon(before, ours string) string {
+	b, o := ParseHeld(before), ParseHeld(ours)
+	if b.Holder == "" {
+		return before
+	}
+	return HeldText(b.Holder, b.Provider, slices.DeleteFunc(b.Entries, func(e string) bool {
+		return !slices.Contains(o.Entries, e) || (e == "@provider" && b.Provider != o.Provider)
+	}))
+}
+
 // ReadHeld is the org's held narrowing, or nil when there is none.
 func ReadHeld(s System, org string) *Held {
 	p := HeldFile(s, org)
@@ -42,9 +55,17 @@ func ReadHeld(s System, org string) *Held {
 		return nil
 	}
 	b, err := s.ReadFile(p)
-	h := &Held{Entries: []string{}, Text: strings.TrimRight(string(b), "\n")}
+	if err != nil {
+		return &Held{Entries: []string{}}
+	}
+	return ParseHeld(string(b))
+}
+
+// ParseHeld is the narrowing a firewall.held has.
+func ParseHeld(text string) *Held {
+	h := &Held{Entries: []string{}, Text: strings.TrimRight(text, "\n")}
 	ls := strings.Split(h.Text, "\n")
-	if err != nil || len(ls) < 3 || ls[0] != contract.FirewallHeldHeader {
+	if len(ls) < 3 || ls[0] != contract.FirewallHeldHeader {
 		return h
 	}
 	holder, ok := strings.CutPrefix(ls[1], "holder ")

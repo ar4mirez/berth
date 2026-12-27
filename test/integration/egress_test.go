@@ -160,6 +160,27 @@ func TestHeldEgress(t *testing.T) {
 	}
 	only("lifted", all)
 
+	// What berth writes is what the container's script reads: both take the same holder names.
+	for _, holder := range []string{"a", "0", "Run-1.2_b", strings.Repeat("r", 64)} {
+		if e, err := api.EgressHold(t.Context(), o, holder, []string{"example.com"}); err != nil || e.Narrowing == nil || e.Narrowing.Holder != holder || !e.Narrowing.Applied {
+			t.Errorf("held by %q: %+v %v", holder, e, err)
+		}
+	}
+	held := filepath.Join(state, "orgs", o, "config", "firewall.held")
+	for _, holder := range []string{"-x", ".x", "_x", "a b", "a/b", "../run", "a:b", strings.Repeat("r", 65)} {
+		if ops.HolderName.MatchString(holder) {
+			t.Errorf("berth takes the holder %q", holder)
+		}
+		mustDo(t, os.WriteFile(held, []byte(ops.HeldText(holder, "anthropic", []string{"example.com"})), 0o644))
+		var exit *exec.ExitError
+		if out, err := exec.Command("docker", "exec", "claude-"+o, contract.FirewallScript, "apply").CombinedOutput(); !errors.As(err, &exit) || exit.ExitCode() != 3 {
+			t.Errorf("an apply with the holder %q: %v %s", holder, err, out)
+		}
+		if out, err := exec.Command("docker", "exec", "claude-"+o, "cat", contract.FirewallStatus).Output(); err != nil || !strings.HasPrefix(string(out), "on 0 narrowed (bad narrow list") {
+			t.Errorf("the container takes the holder %q: %s %v", holder, out, err)
+		}
+	}
+
 	// The owner's way out.
 	if _, err := api.EgressHold(t.Context(), o, "run-3", []string{}); err != nil {
 		t.Errorf("held to nothing: %v", err)
