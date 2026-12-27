@@ -123,7 +123,7 @@ func (c *Client) FirewallNarrow(ctx context.Context, org string, entries []strin
 	return out, c.do(ctx, "POST", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, map[string]any{"entries": entries}, &out)
 }
 
-// FirewallUnnarrow is DELETE /v1/orgs/{org}/firewall/narrow: Clear a running org's narrow list: its allowlist applies again.
+// FirewallUnnarrow is DELETE /v1/orgs/{org}/firewall/narrow: Clear an org's narrow list, and lift a narrowing held through the API: its allowlist applies again.
 func (c *Client) FirewallUnnarrow(ctx context.Context, org string) (out mcpsrv.FirewallChanged, err error) {
 	return out, c.do(ctx, "DELETE", "/v1/orgs/"+url.PathEscape(org)+"/firewall/narrow", nil, nil, &out)
 }

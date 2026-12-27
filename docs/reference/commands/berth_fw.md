@@ -56,5 +56,5 @@ berth fw [flags]
 * [berth fw reload](berth_fw_reload.md)	 - resolve the allowlist again (a host's addresses changed)
 * [berth fw show](berth_fw_show.md)	 - the allowlist, and whether the firewall is on
 * [berth fw test](berth_fw_test.md)	 - check from inside the org which hosts it can reach
-* [berth fw unnarrow](berth_fw_unnarrow.md)	 - clear the narrow list: the allowlist applies again
+* [berth fw unnarrow](berth_fw_unnarrow.md)	 - clear the narrow list, and lift a narrowing held through the API (also with the org down): the allowlist applies again
 

@@ -5831,7 +5831,7 @@
     },
     "/v1/orgs/{org}/firewall/narrow": {
       "delete": {
-        "description": "Clear a running org's narrow list: its allowlist applies again. Nothing restarts. It widens what a narrowed org can reach: needs a caller with the admin scope, and no MCP server offers it.",
+        "description": "Clear an org's narrow list, and lift a narrowing held through the API: its allowlist applies again. Nothing restarts. With the org down only a held narrowing can be lifted. It widens what a narrowed org can reach: needs a caller with the admin scope, and no MCP server offers it.",
         "operationId": "firewall_unnarrow",
         "parameters": [
           {
@@ -6008,8 +6008,8 @@
             "description": "The operation failed."
           }
         },
-        "summary": "Clear a running org's narrow list: its allowlist applies again",
-        "x-berth-about": "Clear a running org's narrow list: its allowlist applies again. Nothing restarts.",
+        "summary": "Clear an org's narrow list, and lift a narrowing held through the API: its allowlist applies again",
+        "x-berth-about": "Clear an org's narrow list, and lift a narrowing held through the API: its allowlist applies again. Nothing restarts. With the org down only a held narrowing can be lifted.",
         "x-berth-access": "admin",
         "x-berth-operation": "fw unnarrow"
       },
