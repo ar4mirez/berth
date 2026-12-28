@@ -13,19 +13,23 @@ fw() { init-firewall.sh "$@" >/tmp/out 2>/tmp/err || fail "init-firewall.sh $*: 
 status_is() { grep -qxE "$1" /run/firewall.status || fail "status is '$(cat /run/firewall.status)', not '$1'"; }
 proxy=http://127.0.0.1:3128
 ranges=/run/berth-github.ranges
-# What curl says when GitHub itself answers 403 or 429, as it does by address. The proxy's refusal
-# ("CONNECT tunnel failed") and a blocked connection read differently.
+# What curl -f says when GitHub answers 403 or 429, as it does by address. A blocked connection reads
+# differently, but a CONNECT that the proxy refuses reads the same: the proxy's log tells them apart.
 gh_refused='curl: \(22\) The requested URL returned error: (403|429)'
 ranges_id() { stat -c %i "$ranges" 2>/dev/null || true; }
 # After an apply, its output still in /tmp/out and /tmp/err: it saved a new set, fetched through the
 # proxy (a new file, moved into place), unless GitHub refused it and there are saved ranges.
 ranges_after() {  # ranges_after <ranges_id before the apply>
-  local why
+  local why seen
   if [ "$(ranges_id)" != "$1" ]; then
     echo "ok: GitHub's ranges were fetched through the proxy"
   else
     why=$(grep -B1 -x 'firewall: WARNING could not fetch GitHub ranges' /tmp/err | head -n 1) || true
     grep -qxE "$gh_refused" <<<"$why" || fail "GitHub's ranges weren't fetched (through the proxy): $(cat /tmp/out /tmp/err)"
+    # The proxy's last decision on it. (The stand-in curl below doesn't ask the proxy: it is the one before.)
+    seen=$(grep -F '"host":"api.github.com"' /var/log/berth-egress/requests.log | tail -n 1) || true
+    grep -qF '"decision":"allowed"' <<<"$seen" \
+      || fail "the egress proxy, not GitHub, refused the fetch of GitHub's ranges (its log: ${seen:-nothing}): $(cat /tmp/out /tmp/err)"
     echo "NOTE: GitHub refused the fetch of its ranges ($why); neither the proxy nor the firewall did"
   fi
   [ -s "$ranges" ] || fail "no GitHub ranges: GitHub refused the fetch and none were saved: $(cat /tmp/out /tmp/err)"
