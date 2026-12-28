@@ -104,6 +104,15 @@ jobs:
             -e "PEER_IP=$peer" -e GATEWAY_PORT=8099 -v "$cfg:/config" \
             -v "$PWD/test/image/firewall_egress.sh:/firewall_egress.sh:ro" --entrypoint bash berth-image-ci /firewall_egress.sh
           kill "$web"; docker rm -f berth-egress-peer >/dev/null; docker network rm berth-egress-ci >/dev/null
+      # GitHub limits unauthenticated requests for its ranges by address, and a new container has none
+      # saved to keep when refused. The token stays in this step: only the list goes into the test.
+      - name: GitHub's published ranges, for the proxy test
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api meta --jq '(.web + .api + .git)[] | select(contains(":") | not)' > "$RUNNER_TEMP/github.ranges"
+          [ -s "$RUNNER_TEMP/github.ranges" ] || { echo "GitHub listed no ranges" >&2; exit 1; }
       - name: firewall - names go through the egress proxy and only through it, and it fails closed
         run: |
           set -euo pipefail
@@ -114,6 +123,7 @@ jobs:
           peer=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' berth-proxy-peer)
           docker run --rm --network berth-proxy-ci --cap-add NET_ADMIN --cap-add NET_RAW \
             -e "PEER_IP=$peer" -v "$cfg:/config" \
+            -v "$RUNNER_TEMP/github.ranges:/github.ranges:ro" \
             -v "$PWD/test/image/firewall_proxy.sh:/firewall_proxy.sh:ro" --entrypoint bash berth-image-ci /firewall_proxy.sh
           docker rm -f berth-proxy-peer >/dev/null; docker network rm berth-proxy-ci >/dev/null
       - name: firewall - a narrow list replaces the allowlist, cuts open connections, and fails closed

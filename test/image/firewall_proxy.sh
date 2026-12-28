@@ -4,12 +4,39 @@
 # through it, and root reaches only GitHub's SSH and HTTPS. The proxy's other checks (reserved
 # addresses, expiry) are test/image/egress_proxy.test.js.
 #   PEER_IP  another container on the same network, with a listener on port 8000
+#   /github.ranges  GitHub's ranges as the runner fetched them, if it did: what a fetch that GitHub
+#                   refuses here keeps
 set -euo pipefail
 fail() { echo "FAIL ($step): $*" >&2; exit 1; }
 n() { runuser -u node -- "$@"; }
 fw() { init-firewall.sh "$@" >/tmp/out 2>/tmp/err || fail "init-firewall.sh $*: exit $?: $(cat /tmp/err)"; }
 status_is() { grep -qxE "$1" /run/firewall.status || fail "status is '$(cat /run/firewall.status)', not '$1'"; }
 proxy=http://127.0.0.1:3128
+ranges=/run/berth-github.ranges
+# What curl says when GitHub itself answers 403 or 429, as it does by address. The proxy's refusal
+# ("CONNECT tunnel failed") and a blocked connection read differently.
+gh_refused='curl: \(22\) The requested URL returned error: (403|429)'
+ranges_id() { stat -c %i "$ranges" 2>/dev/null || true; }
+# After an apply, its output still in /tmp/out and /tmp/err: it saved a new set, fetched through the
+# proxy (a new file, moved into place), unless GitHub refused it and there are saved ranges.
+ranges_after() {  # ranges_after <ranges_id before the apply>
+  local why
+  if [ "$(ranges_id)" != "$1" ]; then
+    echo "ok: GitHub's ranges were fetched through the proxy"
+  else
+    why=$(grep -B1 -x 'firewall: WARNING could not fetch GitHub ranges' /tmp/err | head -n 1) || true
+    grep -qxE "$gh_refused" <<<"$why" || fail "GitHub's ranges weren't fetched (through the proxy): $(cat /tmp/out /tmp/err)"
+    echo "NOTE: GitHub refused the fetch of its ranges ($why); neither the proxy nor the firewall did"
+  fi
+  [ -s "$ranges" ] || fail "no GitHub ranges: GitHub refused the fetch and none were saved: $(cat /tmp/out /tmp/err)"
+}
+# Root's own request to GitHub, past the proxy. A refusal from GitHub is an answer: it was reached.
+root_https() {
+  local out
+  out=$(curl --noproxy '*' -fsS -o /dev/null --max-time 10 https://api.github.com/meta 2>&1) && return 0
+  grep -qxE "$gh_refused" <<<"$out" || fail "root can't reach GitHub over HTTPS: $out"
+  echo "NOTE: GitHub answered root and refused the request ($out)"
+}
 # An SSH host that is never listed below, resolved while nothing is applied yet: root must not reach it.
 bb_ip=$(dig +short +time=3 +tries=2 A bitbucket.org | grep -m1 -E '^[0-9.]+$' || true)
 step="the shell's environment"
@@ -17,8 +44,12 @@ step="the shell's environment"
 grep -q 'mirror.berth.internal' <<<"${NO_PROXY:-}" || fail "NO_PROXY=${NO_PROXY:-}"
 
 printf 'mode on\nexample.com\n@node\n' > /config/firewall.txt
+[ ! -s /github.ranges ] || cp /github.ranges "$ranges"
+before=$(ranges_id)
 fw apply
 status_is 'on [0-9]+'
+step="GitHub's ranges"
+ranges_after "$before"
 
 step="the proxy runs as its own user, and no session can get at it"
 pid=$(cat /run/berth-egress.pid)
@@ -129,10 +160,22 @@ gh_ip=$(dig +short +time=3 +tries=2 A github.com | grep -m1 -E '^[0-9.]+$')
 ex_ip=$(dig +short +time=3 +tries=2 A example.com | grep -m1 -E '^[0-9.]+$')
 [ -n "$gh_ip" ] && [ -n "$ex_ip" ] || fail "github.com ($gh_ip) or example.com ($ex_ip) doesn't resolve"
 timeout 8 bash -c "exec 3<>/dev/tcp/$gh_ip/22" || fail "root can't reach GitHub's SSH ($gh_ip:22)"
-curl --noproxy '*' -fsS -o /dev/null --max-time 10 https://api.github.com/meta || fail "root can't reach GitHub over HTTPS"
+root_https
 ! timeout 6 bash -c "exec 3<>/dev/tcp/$ex_ip/443" 2>/dev/null || fail "root reaches a listed name that isn't GitHub's ($ex_ip:443)"
 ! timeout 6 bash -c "exec 3<>/dev/tcp/$gh_ip/80" 2>/dev/null || fail "root reaches another port of GitHub's ($gh_ip:80)"
-[ -s /run/berth-github.ranges ] || fail "GitHub's ranges weren't fetched (through the proxy)"
+# A refused fetch, stood in for so that it doesn't take GitHub to refuse one: the saved ranges stay.
+mkdir /tmp/refusing
+cat > /tmp/refusing/curl <<'SH'
+#!/bin/sh
+case " $* " in *" https://api.github.com/meta "*) echo 'curl: (22) The requested URL returned error: 403' >&2; exit 22 ;; esac
+exec /usr/bin/curl "$@"
+SH
+chmod +x /tmp/refusing/curl
+saved=$(ranges_id)
+PATH=/tmp/refusing:$PATH fw apply
+[ "$(ranges_id)" = "$saved" ] || fail "a refused fetch replaced the saved ranges"
+ranges_after "$saved"
+root_https
 # A listed gitlab.com: its SSH, and only that. An SSH host that isn't listed: nothing.
 printf 'mode on\nexample.com\n@node\n@gitlab\n' > /config/firewall.txt
 fw apply
