@@ -12,8 +12,8 @@ name: packages
 #   - the apt and yum repositories: built from the snapshot's packages with a throwaway key and
 #     installed from on Debian, Ubuntu and Fedora, with a tampered copy refused; and the published
 #     ones, as the docs tell users to add them (the PKG_REPO repository variable);
-#   - the switch from Homebrew to mise, as the docs and berth upgrade give it: the cask is no longer
-#     published, and people who have it must be able to move without losing berth or their orgs;
+#   - the switch from Homebrew to mise, as the docs give it: the cask is no longer published, and
+#     people who have it must be able to move without losing berth or their orgs;
 #   - the AUR once it's published (the AUR repository variable).
 # Weekly as well, so a channel that breaks between releases shows up.
 on:
@@ -253,8 +253,8 @@ jobs:
           [ "$seen" = "$latest" ] || echo "::warning::mise's versions host lags: it lists $seen, and the latest release is $latest (docs/getting-started.md says how to pin)"
 
   # The cask gets no new releases, so its version isn't compared with the latest. What is tested is that
-  # it still installs, and that the documented way off it (docs/getting-started.md, PackageManager in
-  # internal/app/upgrade.go) leaves berth on PATH and the orgs and configuration untouched.
+  # it still installs, and that the documented way off it (docs/getting-started.md) leaves berth
+  # on PATH and the orgs and configuration untouched.
   homebrew-to-mise:
     runs-on: macos-latest
     timeout-minutes: 15
