@@ -26,11 +26,11 @@ Every channel installs a signed release. Pick one:
 
     **Right after a release,** mise installs the one before. It holds a new release back for a while by
     default (its `minimum_release_age` setting), and it caches each tool's list of versions for up to a day.
-    To get a release now, name it, or turn both off for that command:
+    To get a release now, name it, or, with berth already installed as above, upgrade with both turned off:
 
     ```bash
     mise use -g github:ar4mirez/berth@<version>           # as in: berth@1.2.3
-    MISE_MINIMUM_RELEASE_AGE=0 MISE_USE_VERSIONS_HOST=0 mise use -g github:ar4mirez/berth
+    MISE_MINIMUM_RELEASE_AGE=0 MISE_USE_VERSIONS_HOST=0 mise upgrade github:ar4mirez/berth
     ```
 
     Naming a version also keeps you on it: run the first command again, without one, to follow new releases.
