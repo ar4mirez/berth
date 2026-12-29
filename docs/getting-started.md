@@ -16,6 +16,50 @@
 
 Every channel installs a signed release. Pick one:
 
+=== "mise (Linux, macOS)"
+
+    With [mise](https://mise.jdx.dev/getting-started.html) installed and active in your shell:
+
+    ```bash
+    mise use -g github:ar4mirez/berth
+    ```
+
+    **Right after a release,** mise installs the one before. It holds a new release back for a while by
+    default (its `minimum_release_age` setting), and it caches each tool's list of versions for up to a day.
+    To get a release now, name it, or, with berth already installed as above, upgrade with both turned off:
+
+    ```bash
+    mise use -g github:ar4mirez/berth@<version>           # as in: berth@1.2.3
+    MISE_MINIMUM_RELEASE_AGE=0 MISE_USE_VERSIONS_HOST=0 mise upgrade github:ar4mirez/berth
+    ```
+
+    Naming a version also keeps you on it: run the first command again, without one, to follow new releases.
+
+    This is mise's GitHub backend: it takes the release's archive for your platform, and checks its checksum
+    and its build provenance (the GitHub artifact attestation each berth release is published with) before
+    installing. It needs no plugin and no registry entry.
+
+    **Upgrade:** `mise upgrade github:ar4mirez/berth`.
+
+    **Shell completion** isn't set up for you. Add the line for your shell to its start-up file, after mise's own:
+
+    ```bash
+    source <(berth system completion bash)     # ~/.bashrc (needs the bash-completion package)
+    source <(berth system completion zsh)      # ~/.zshrc, after compinit
+    berth system completion fish | source      # ~/.config/fish/config.fish
+    ```
+
+    **Man pages** come with it, but `man berth` doesn't find them. Open one by its file:
+    `man "$(mise where github:ar4mirez/berth)/man/berth.1"`, or `berth-org-up.1` and so on beside it. `berth help`
+    and `berth <command> --help` have the same text.
+
+    **Where another program runs berth** (a service, a schedule, an app's settings), give it the path that stays the
+    same across upgrades: `~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth`. The one
+    `which berth` prints can name a version, and mise removes that version some time after an upgrade.
+
+    **Coming from `ubi:ar4mirez/berth`?** mise has deprecated its `ubi` backend. Switch once:
+    `mise unuse -g ubi:ar4mirez/berth && mise use -g github:ar4mirez/berth`.
+
 === "Install script"
 
     Download the script, read it, then run it. Don't pipe it into a shell.
@@ -35,14 +79,6 @@ Every channel installs a signed release. Pick one:
       completion. It needs no root.
 
     **Upgrade:** `berth system upgrade` (same checks; `berth system upgrade --rollback` goes back).
-
-=== "Homebrew (macOS)"
-
-    ```bash
-    brew install --cask ar4mirez/tap/berth
-    ```
-
-    **Upgrade:** `brew upgrade berth`. Includes the man pages and completion.
 
 === "Debian, Ubuntu"
 
@@ -88,30 +124,6 @@ Every channel installs a signed release. Pick one:
 
     **Upgrade:** with your AUR helper, or `pacman -U` with the new package.
 
-=== "mise"
-
-    ```bash
-    mise use -g github:ar4mirez/berth
-    ```
-
-    This is mise's GitHub backend: it takes the release's archive for your platform, and checks its checksum
-    and its build provenance (the GitHub artifact attestation each berth release is published with) before
-    installing. It needs no plugin and no registry entry.
-
-    **Upgrade:** `mise upgrade github:ar4mirez/berth`.
-
-    **Coming from `ubi:ar4mirez/berth`?** mise has deprecated its `ubi` backend. Switch once:
-    `mise unuse -g ubi:ar4mirez/berth && mise use -g github:ar4mirez/berth`.
-
-    **Right after a release,** mise installs the one before. It holds a new release back for a while by
-    default (its `minimum_release_age` setting), and it caches each tool's list of versions for up to a day.
-    To get a release now, name it, or turn both off for that command:
-
-    ```bash
-    mise use -g github:ar4mirez/berth@<version>           # as in: berth@1.2.3
-    MISE_MINIMUM_RELEASE_AGE=0 MISE_USE_VERSIONS_HOST=0 mise use -g github:ar4mirez/berth
-    ```
-
 **The apt and yum repositories** hold the latest five releases and are signed with berth's packages key:
 
 ```
@@ -135,6 +147,38 @@ completion. The Linux packages also install a systemd user unit for `berth serve
 **Windows:** use WSL2 and the Linux build. berth drives Linux containers with bind mounts and SSH, so there's no
 native Windows build. To use orgs on another machine from Windows, the orgs run on a registered Linux host and
 you reach them over SSH or the browser terminal.
+
+### Switch from Homebrew to mise
+
+The Homebrew cask still installs, but it stays at 0.18.0: new releases don't go there. To move, in this order, so you
+always have a working berth:
+
+1. With [mise](https://mise.jdx.dev/getting-started.html) installed and active in your shell, install berth beside
+    Homebrew's:
+    ```bash
+    mise use -g github:ar4mirez/berth
+    ```
+2. **In a new shell,** check that this lists a berth under `mise`. If it doesn't, stop here: mise isn't active in your
+    shell yet, and Homebrew's berth is the one you have.
+    ```bash
+    which -a berth
+    mise exec -- berth --version       # 0.18.0 or newer; if it's older, see "Right after a release" above
+    ```
+3. **Only if you use them,** set the [service](api.md#running-it-as-a-service) and the
+    [nightly backups](guides/backups.md#scheduled-backups) again, with the options you gave before: they run Homebrew's
+    berth by its path, and would stop working without it. An [agent's MCP settings](guides/mcp.md#set-it-up) may name
+    that path too.
+    ```bash
+    ~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth system service install
+    ~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth backup schedule on
+    ```
+4. Remove Homebrew's:
+    ```bash
+    brew uninstall --cask berth
+    ```
+
+Uninstalling the cask removes the binary, its man page and its completion. Your orgs, their containers and berth's
+configuration aren't part of it, and nothing restarts.
 
 ## Your first org
 

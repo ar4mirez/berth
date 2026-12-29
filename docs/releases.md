@@ -78,11 +78,15 @@ bundle format; install those by hand.
 | `install.sh` | the install script ([Getting started](getting-started.md#install-berth)) |
 | `checksums.txt`, `checksums.txt.sigstore.json` | every file's SHA-256, and its signature |
 
-The release also publishes the Homebrew cask (`ar4mirez/homebrew-tap`) and the AUR packages (`berth-bin`,
-`berth`). Each is published only when the workflow has its secret: `HOMEBREW_TAP_TOKEN` (a fine-grained token
-with Contents: write on the tap repo alone) and `AUR_KEY` (the AUR account's SSH key). Once a channel publishes,
-set the repository variable `HOMEBREW_TAP` or `AUR` to `true`, and the `packages` workflow tests installing from
-it every week.
+mise installs from the archives above, so it needs nothing published for it. The `packages` workflow tests it every week,
+on Linux and macOS, x64 and arm64.
+
+The release also publishes the AUR packages (`berth-bin`, `berth`), only when the workflow has their secret: `AUR_KEY`
+(the AUR account's SSH key). Once they publish, set the repository variable `AUR` to `true`, and the `packages` workflow
+tests installing from there every week.
+
+Homebrew gets no new releases: the cask in `ar4mirez/homebrew-tap` stays at 0.18.0, and
+[its users can switch to mise](getting-started.md#switch-from-homebrew-to-mise).
 
 ## Cutting a release (maintainers)
 

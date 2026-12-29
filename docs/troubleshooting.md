@@ -142,5 +142,10 @@ less install.sh
 sh install.sh
 ```
 
-An install from Homebrew, mise or a system package is upgraded there, and `berth system upgrade` says so.
+An install from mise or a system package is upgraded there, and `berth system upgrade` says so.
+
+## `brew upgrade` finds no newer berth
+
+The Homebrew cask stays at 0.18.0, and berth 0.18.0 itself still says to run `brew upgrade berth`. Newer releases come
+through mise and the other channels: [switch from Homebrew to mise](getting-started.md#switch-from-homebrew-to-mise).
 

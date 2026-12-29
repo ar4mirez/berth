@@ -25,7 +25,9 @@ It installs `berth serve` as a service of your user: a **systemd user unit** (`b
 **launchd agent** (`dev.berth.serve`) on macOS. It starts at once and at each login, and is restarted if it stops.
 
 - **It survives upgrades**: the unit runs berth through the path you ran the install as (the link on your `PATH`),
-  not a versioned file. A server that is running keeps its version until it is restarted, though. After
+  not a versioned file. With mise, install it as
+  `~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth system service install`, because the path on your
+  `PATH` can name a version that mise later removes. A server that is running keeps its version until it is restarted, though. After
   `berth system upgrade`, it refuses every change, so it can't put an org back on the older release's image. Reads
   still work. Restart it with `systemctl --user restart berth-serve` or
   `launchctl kickstart -k gui/$(id -u)/dev.berth.serve`.

@@ -109,34 +109,6 @@ nfpms:
       - src: ./README.md
         dst: /usr/share/doc/berth/README.md
 
-# Homebrew (#60): a cask in ar4mirez/homebrew-tap. Published only when the release workflow has
-# HOMEBREW_TAP_TOKEN (a fine-grained token with Contents: write on that repo alone).
-homebrew_casks:
-  - name: berth
-    repository:
-      owner: ar4mirez
-      name: homebrew-tap
-      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"  # goreleaser accepts exactly this form (it failed v0.4.0's publish)
-    homepage: https://ar4mirez.github.io/berth/
-    description: Isolated Claude Code environments, one per organization
-    license: Apache-2.0
-    skip_upload: '{{ if not (index .Env "HOMEBREW_TAP_TOKEN") }}true{{ end }}'
-    manpages:
-      - man/berth.1
-    completions:
-      bash: completions/berth.bash
-      zsh: completions/_berth
-      fish: completions/berth.fish
-    # The binary is signed through Sigstore (checksums.txt), not by Apple: without this,
-    # Gatekeeper quarantines what the cask downloaded. A custom block, because goreleaser's
-    # hooks write `postflight do`, which Homebrew deprecated for `postflight_steps`.
-    custom_block: |
-      postflight_steps do
-        on_macos do
-          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/berth"], must_succeed: false
-        end
-      end
-
 # Arch Linux (#60): berth-bin (the release binary) and berth (built from source) in the AUR.
 # Published only when the release workflow has AUR_KEY (the AUR account's SSH key).
 aurs:

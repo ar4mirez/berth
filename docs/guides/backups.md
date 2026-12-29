@@ -79,6 +79,9 @@ berth backup schedule off
 **Logged out:** runs happen only while you're logged in, unless linger is on (`sudo loginctl enable-linger $USER`).
 berth tells you when it's off.
 
+**With berth from mise,** set it as `~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth backup schedule on`:
+the schedule runs berth by the path you used, and the one on your `PATH` can name a version that mise later removes.
+
 **Pruning:** it only touches that org's `<org>-<date>.tar.zst*` files.
 
 **On a registered host:** `berth backup schedule on --host box1` sets up the same schedule on that host, with only your public
