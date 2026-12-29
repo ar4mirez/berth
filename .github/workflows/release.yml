@@ -163,12 +163,11 @@ jobs:
         run: goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # The Homebrew tap and the AUR (#60): each is published only when its secret is set.
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          # The AUR (#60): published only when its secret is set.
           AUR_KEY: ${{ secrets.AUR_KEY }}
 
-      # These two run even when goreleaser failed late (a Homebrew or AUR push after the release
-      # was published, as with v0.4.0): whatever is published gets checked and attested.
+      # These two run even when goreleaser failed late (an AUR push after the release was
+      # published, say): whatever is published gets checked and attested.
       - name: verify, as a user would (docs/releases.md)
         if: ${{ !cancelled() && hashFiles('dist/checksums.txt') != '' }}
         run: |

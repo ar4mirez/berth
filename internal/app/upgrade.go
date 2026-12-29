@@ -50,7 +50,7 @@ func (a *App) Upgrade(ctx context.Context, args []string) error {
 		return fmt.Errorf("can't tell where the %s binary is", Tool)
 	}
 	if pm, how := PackageManager(a.Self); pm != "" {
-		return fmt.Errorf("%s was installed by %s (%s): upgrade it there: %s", Tool, pm, a.Self, how)
+		return fmt.Errorf("%s was installed by %s (%s): %s", Tool, pm, a.Self, how)
 	}
 	opt := a.optDir()
 	prevFile := path.Join(opt, ".previous")
@@ -118,17 +118,34 @@ func (a *App) Upgrade(ctx context.Context, args []string) error {
 	return nil
 }
 
+// moveToMise is how a Homebrew install gets newer releases: the cask stays at 0.18.0. The order
+// matters: mise's berth is there, and checked, before Homebrew's goes. Uninstalling the cask removes
+// only the binary, the man page and the completions, never the state root or ~/.config/berth. The
+// service and the backup schedule run berth by path, so they move first, to the path mise keeps
+// pointing at the newest version (the one on PATH may name a version, which mise upgrade removes).
+// docs/getting-started.md has the same steps.
+const moveToMise = `the Homebrew cask stays at 0.18.0 and gets no new releases. Move to mise, in this order; your orgs and configuration stay as they are:
+  1. With mise installed and active in your shell (https://mise.jdx.dev/getting-started.html):
+       mise use -g github:ar4mirez/berth
+  2. In a new shell, check that this lists a berth under mise; if it doesn't, stop here:
+       which -a berth
+  3. Only if you use berth's service or its nightly backups, set them again, with the options you gave before:
+       ~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth system service install
+       ~/.local/share/mise/installs/github-ar4mirez-berth/latest/berth backup schedule on
+  4. Remove Homebrew's:
+       brew uninstall --cask berth`
+
 // PackageManager names the package manager that owns a berth binary at self (symlinks resolved),
-// and how to upgrade with it; "" when berth installed itself (install.sh, berth install/upgrade).
+// and how to get a newer release; "" when berth installed itself (install.sh, berth install/upgrade).
 // berth upgrade leaves a package manager's install alone (#60).
 func PackageManager(self string) (name, how string) {
 	switch {
 	case strings.Contains(self, "/Caskroom/") || strings.Contains(self, "/Cellar/") || strings.Contains(self, "/homebrew/") || strings.Contains(self, "/linuxbrew/"):
-		return "Homebrew", "brew upgrade berth"
+		return "Homebrew", moveToMise
 	case strings.Contains(self, "/mise/installs/"):
-		return "mise", "mise upgrade github:ar4mirez/berth (from the deprecated ubi: backend, switch once: mise unuse -g ubi:ar4mirez/berth && mise use -g github:ar4mirez/berth)"
+		return "mise", "upgrade it there: mise upgrade github:ar4mirez/berth (from the deprecated ubi: backend, switch once: mise unuse -g ubi:ar4mirez/berth && mise use -g github:ar4mirez/berth)"
 	case strings.HasPrefix(self, "/usr/bin/") || strings.HasPrefix(self, "/usr/sbin/"):
-		return "your system's package manager", "apt install berth or dnf upgrade berth with berth's repository, else the release's .deb, .rpm or .pkg.tar.zst, or the AUR (docs: getting started)"
+		return "your system's package manager", "upgrade it there: apt install berth or dnf upgrade berth with berth's repository, else the release's .deb, .rpm or .pkg.tar.zst, or the AUR (docs: getting started)"
 	}
 	return "", ""
 }

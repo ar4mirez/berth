@@ -21,13 +21,14 @@ listener.
 
 === "Claude Desktop"
 
-    In Settings → Developer → Edit Config (`claude_desktop_config.json`), with the full path to berth
-    (`which berth`), since the app doesn't have your shell's `PATH`:
+    In Settings → Developer → Edit Config (`claude_desktop_config.json`), with the full path to berth,
+    since the app doesn't have your shell's `PATH`. This is mise's, with your home directory in place of
+    `/Users/ada`; for another install, use what `which berth` prints:
 
     ```json
     {
       "mcpServers": {
-        "berth": { "command": "/opt/homebrew/bin/berth", "args": ["mcp"] }
+        "berth": { "command": "/Users/ada/.local/share/mise/installs/github-ar4mirez-berth/latest/berth", "args": ["mcp"] }
       }
     }
     ```

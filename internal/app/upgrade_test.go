@@ -132,6 +132,28 @@ func TestPackageManager(t *testing.T) {
 	}
 }
 
+// TestUpgradeFromHomebrew: a Homebrew install is told how to move to mise, in the order that always
+// leaves a berth, and nothing is fetched or changed.
+func TestUpgradeFromHomebrew(t *testing.T) {
+	a := New(config.State{Home: config.Home{Path: t.TempDir()}}, local.New(), nil, io.Discard, io.Discard, func(string) string { return "" })
+	a.Self = "/opt/homebrew/Caskroom/berth/0.18.0/berth"
+	err := a.Upgrade(context.Background(), nil)
+	if err == nil {
+		t.Fatal("a Homebrew install wasn't refused")
+	}
+	rest := err.Error()
+	for _, step := range []string{"installed by Homebrew", "mise use -g github:ar4mirez/berth", "which -a berth", "system service install", "backup schedule on", "brew uninstall --cask berth"} {
+		_, after, ok := strings.Cut(rest, step)
+		if !ok {
+			t.Fatalf("no %q, in that order:\n%s", step, err)
+		}
+		rest = after
+	}
+	if strings.Contains(err.Error(), "brew upgrade") {
+		t.Errorf("it still says brew upgrade:\n%s", err)
+	}
+}
+
 // TestSuperseded: a berth whose link now runs another version knows it (#186), whether the link is
 // a symlink or Self itself; a link that runs this version, or that's gone, isn't one.
 func TestSuperseded(t *testing.T) {

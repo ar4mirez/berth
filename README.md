@@ -30,12 +30,18 @@ berth runs on Linux (amd64, arm64) and macOS (Apple silicon, Intel), and needs a
 compose, Podman, or Apple's `container`.
 
 ```bash
-brew install --cask ar4mirez/tap/berth        # macOS
-mise use -g github:ar4mirez/berth             # anywhere mise runs
+mise use -g github:ar4mirez/berth
 ```
+
+This needs [mise](https://mise.jdx.dev/getting-started.html), on Linux or macOS. Right after a release it installs the
+one before, for about a day ([why, and how to get the new one](https://ar4mirez.github.io/berth/getting-started/#install-berth)).
 
 There is also an install script and apt, rpm and Arch packages. Every channel installs a signed release:
 [Install berth](https://ar4mirez.github.io/berth/getting-started/#install-berth).
+
+**Installed with Homebrew?** The cask still works, and stays at 0.18.0. For newer releases,
+[switch to mise](https://ar4mirez.github.io/berth/getting-started/#switch-from-homebrew-to-mise); your orgs stay as
+they are.
 
 ## What it does
 

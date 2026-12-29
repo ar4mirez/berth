@@ -7,12 +7,14 @@ name: packages
 #   - the generated AUR PKGBUILDs, checked with makepkg;
 #   - install.sh against the latest release, on Linux and macOS: it installs with the signature and
 #     checksum checked, and refuses a tampered archive;
-#   - mise (its github: backend) against the latest release, asking GitHub for it directly (mise's own versions
-#     host can lag a new release; that only warns);
+#   - mise (its github: backend) against the latest release, on Linux and macOS, x64 and arm64, asking GitHub
+#     for it directly (mise's own versions host can lag a new release; that only warns);
 #   - the apt and yum repositories: built from the snapshot's packages with a throwaway key and
 #     installed from on Debian, Ubuntu and Fedora, with a tampered copy refused; and the published
 #     ones, as the docs tell users to add them (the PKG_REPO repository variable);
-#   - Homebrew and the AUR once they're published (the HOMEBREW_TAP / AUR repository variables).
+#   - the switch from Homebrew to mise, as the docs and berth upgrade give it: the cask is no longer
+#     published, and people who have it must be able to move without losing berth or their orgs;
+#   - the AUR once it's published (the AUR repository variable).
 # Weekly as well, so a channel that breaks between releases shows up.
 on:
   pull_request:
@@ -196,8 +198,16 @@ jobs:
           test ! -e "$HOME/.local/bin/berth"
 
   mise:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, arch: x86_64}
+          - {os: ubuntu-24.04-arm, arch: aarch64}
+          - {os: macos-latest, arch: arm64}
+          - {os: macos-26-intel, arch: x86_64}
     steps:
       - uses: jdx/mise-action@v5
         with:
@@ -222,6 +232,17 @@ jobs:
           echo "$got"
           case "$got" in "berth $latest "*) ;; *) echo "mise installed that, and the latest release is $latest"; exit 1 ;; esac
           grep -qi "attestations verified" use.log || echo "::warning::mise didn't report verifying berth's GitHub artifact attestation: check docs/getting-started.md's claim (mise may have reworded it)"
+      - name: it is this machine's build, with the files the docs name
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"  # the runner is the platform this job is for
+          file -L "$(mise which berth)" | tee file.txt
+          case "${{ matrix.arch }}" in x86_64) want='x86[-_]64' ;; *) want='arm64|aarch64' ;; esac
+          grep -qE "$want" file.txt
+          test -s "$(mise where github:ar4mirez/berth)/man/berth.1"
+          for s in bash zsh fish; do mise exec -- berth system completion "$s" > "completion.$s"; test -s "completion.$s"; done
+          # The path that stays the same across upgrades, for a service or another app to run.
+          "$HOME/.local/share/mise/installs/github-ar4mirez-berth/latest/berth" --version
       # What a user gets by default, through the versions host. A lag there isn't berth's to fix, so
       # it is a warning on the run, not a failure.
       - name: what mise resolves by default
@@ -231,15 +252,47 @@ jobs:
           echo "the latest release is $latest; mise's versions host lists up to $seen"
           [ "$seen" = "$latest" ] || echo "::warning::mise's versions host lags: it lists $seen, and the latest release is $latest (docs/getting-started.md says how to pin)"
 
-  homebrew:
-    if: vars.HOMEBREW_TAP == 'true'
+  # The cask gets no new releases, so its version isn't compared with the latest. What is tested is that
+  # it still installs, and that the documented way off it (docs/getting-started.md, PackageManager in
+  # internal/app/upgrade.go) leaves berth on PATH and the orgs and configuration untouched.
+  homebrew-to-mise:
     runs-on: macos-latest
     timeout-minutes: 15
+    env:
+      BERTH_HOME: ${{ github.workspace }}/state
+      MISE_USE_VERSIONS_HOST: "0"
+      MISE_MINIMUM_RELEASE_AGE: "0"
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
-      - run: |
+      - name: berth from Homebrew, with an org and a config file
+        run: |
+          set -euo pipefail
           brew install --cask ar4mirez/tap/berth
           berth --version
           man -w berth
+          berth org create t-switch --name "Ada Lovelace" --email ada@example.com
+          mkdir -p ~/.config/berth && echo keep > ~/.config/berth/t-switch
+          find "$BERTH_HOME" ~/.config/berth -type f -exec shasum {} + | sort > "$RUNNER_TEMP/before.txt"
+          test -s "$RUNNER_TEMP/before.txt"
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
+      - name: install it with mise, beside Homebrew's
+        run: mise use -g github:ar4mirez/berth
+      - name: check mise's is there, then uninstall the cask
+        run: |
+          set -euo pipefail
+          which -a berth | tee which.txt
+          grep /mise/ which.txt
+          brew uninstall --cask berth
+      - name: berth is mise's, and nothing else changed
+        run: |
+          set -euo pipefail
+          which -a berth | tee which.txt
+          if grep -v /mise/ which.txt; then echo "a berth that isn't mise's is left"; exit 1; fi
+          berth --version
+          find "$BERTH_HOME" ~/.config/berth -type f -exec shasum {} + | sort | diff "$RUNNER_TEMP/before.txt" -
+          berth ls | grep t-switch
 
   aur-published:
     if: vars.AUR == 'true'
